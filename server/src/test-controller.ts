@@ -10,20 +10,20 @@ async function main() {
     
     // Coverage stats
     const withEmail = await prisma.lead.count({
-      where: { OR: [{ email: { not: null, not: '' } }, { scrapedEmail: { not: null, not: '' } }] }
+      where: { OR: [{ email: { not: null, notIn: [''] } }, { scrapedEmail: { not: null, notIn: [''] } }] }
     });
-    const withEmail2 = await prisma.lead.count({ where: { email2: { not: null, not: '' } } });
+    const withEmail2 = await prisma.lead.count({ where: { email2: { not: null, notIn: [''] } } });
     const withPhone = await prisma.lead.count({
-      where: { OR: [{ phone: { not: null, not: '' } }, { scrapedPhone: { not: null, not: '' } }, { phone2: { not: null, not: '' } }] }
+      where: { OR: [{ phone: { not: null, notIn: [''] } }, { scrapedPhone: { not: null, notIn: [''] } }, { phone2: { not: null, notIn: [''] } }] }
     });
-    const withWebsite = await prisma.lead.count({ where: { website: { not: null, not: '' } } });
+    const withWebsite = await prisma.lead.count({ where: { website: { not: null, notIn: [''] } } });
     const withAlgo = await prisma.lead.count({ where: { sellsAlgoTrading: { contains: 'Yes', mode: 'insensitive' } } });
-    const withOtherListings = await prisma.lead.count({ where: { otherListings: { not: null, not: '' } } });
+    const withOtherListings = await prisma.lead.count({ where: { otherListings: { not: null, notIn: [''] } } });
     
     const exchangeStatsRaw = await prisma.lead.groupBy({
       by: ['exchangeName'],
       _count: { exchangeName: true },
-      where: { exchangeName: { not: null, not: '' } }
+      where: { exchangeName: { not: null, notIn: [''] } }
     });
     
     const wonLeadsByTypeRaw = await prisma.lead.groupBy({

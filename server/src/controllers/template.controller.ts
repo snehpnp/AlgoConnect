@@ -23,7 +23,7 @@ export const getTemplateById = asyncHandler(async (req: Request, res: Response) 
 });
 
 export const createTemplate = asyncHandler(async (req: Request, res: Response) => {
-  const { name, content, type, status, isShared, designJson } = req.body;
+  const { name, content, type, subject, status, isShared, designJson } = req.body;
   
   if (!name || !content || !type) {
     throw new Error('Name, content, and type are required');
@@ -35,6 +35,7 @@ export const createTemplate = asyncHandler(async (req: Request, res: Response) =
       content,
       designJson: designJson || null,
       type,
+      subject,
       status: status || 'PENDING',
       isShared: isShared || false
     }

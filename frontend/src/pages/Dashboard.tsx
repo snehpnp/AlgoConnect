@@ -224,7 +224,8 @@ export const Dashboard: React.FC = () => {
               <div className="rounded-xl bg-emerald-50/60 border border-emerald-100 p-3">
                 <MousePointerClick className="h-4 w-4 text-emerald-500 mb-2" />
                 <p className="text-lg font-bold text-emerald-700">{emailEngagement.replied.toLocaleString()}</p>
-                <p className="text-[11px] font-medium text-emerald-500">Replied</p>
+                <p className="text-[11px] font-medium text-emerald-500 mb-1.5">Replied · {replyRate.toFixed(1)}%</p>
+                <ProgressBar value={replyRate * 8} colorClass="bg-emerald-400" trackClass="bg-emerald-100" />
               </div>
               <div className="rounded-xl bg-rose-50/60 border border-rose-100 p-3">
                 <MailWarning className="h-4 w-4 text-rose-500 mb-2" />

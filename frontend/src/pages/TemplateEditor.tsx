@@ -127,6 +127,12 @@ export const TemplateEditor = () => {
           designJson: res.data.designJson || null,
           isShared: res.data.isShared || false,
         });
+
+        const contentStr = res.data.content || '';
+        const lowerContent = contentStr.toLowerCase();
+        if (res.data.type === 'EMAIL' && (lowerContent.includes('<html') || lowerContent.includes('<!doctype') || lowerContent.includes('<body') || lowerContent.includes('<style'))) {
+          setShowHtml(true);
+        }
       }
     } catch (error) {
       console.error('Failed to fetch template', error);
