@@ -29,6 +29,7 @@ import { AnalyticsReports } from './pages/AnalyticsReports';
 import { IntegrationSettings } from './pages/IntegrationSettings';
 import { AuditLogs } from './pages/AuditLogs';
 import { Profile } from './pages/Profile';
+import { LeadManagement } from './pages/LeadManagement';
 import { Toaster } from 'react-hot-toast';
 
 const RoleBasedRedirect = () => {
@@ -64,6 +65,7 @@ function App() {
                   <Route path="/sales-queue" element={<SalesQueue />} />
                   <Route path="/dictionary" element={<StatusDictionary />} />
                   <Route path="/profile" element={<Profile />} />
+                  <Route path="/lead-management" element={<LeadManagement />} />
                   <Route path="/unauthorized" element={<Unauthorized />} />
                 </Route>
 

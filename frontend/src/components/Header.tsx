@@ -10,7 +10,9 @@ import {
   Mail,
   UserPlus,
   RefreshCw,
-  Info
+  Info,
+  BarChart3,
+  TrendingUp
 } from 'lucide-react';
 import { useNotifications } from '../context/NotificationContext';
 
@@ -222,6 +224,27 @@ export const Header: React.FC<HeaderProps> = ({ setIsSidebarOpen, isSidebarColla
                     >
                       <Settings className="h-4 w-4 shrink-0" />
                       <span>Integrations</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Reports & Lead Management — quick access */}
+                <div className="border-t border-slate-200/50 py-1">
+                  <p className="px-3.5 pt-1 pb-1 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Quick Access</p>
+                  <button
+                    onClick={() => { setDropdownOpen(false); navigate('/lead-management'); }}
+                    className="flex w-full items-center gap-2.5 hover:bg-blue-50/50 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 hover:text-blue-700 min-h-[44px] transition-colors"
+                  >
+                    <TrendingUp className="h-4 w-4 shrink-0 text-blue-500" />
+                    <span>Lead Management</span>
+                  </button>
+                  {['System Admin', 'Growth Operator', 'Compliance Admin'].includes(user.role) && (
+                    <button
+                      onClick={() => { setDropdownOpen(false); navigate('/reports'); }}
+                      className="flex w-full items-center gap-2.5 hover:bg-blue-50/50 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 hover:text-blue-700 min-h-[44px] transition-colors"
+                    >
+                      <BarChart3 className="h-4 w-4 shrink-0 text-violet-500" />
+                      <span>Reports</span>
                     </button>
                   )}
                 </div>

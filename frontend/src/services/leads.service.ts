@@ -141,6 +141,11 @@ export const leadsService = {
     return response.data.data;
   },
 
+  checkExistingRegNos: async (regNos: string[]): Promise<string[]> => {
+    const response = await apiClient.post<{ existing: string[] }>('/leads/check-existing-reg', { regNos });
+    return response.data.existing;
+  },
+
   deleteLead: async (id: number): Promise<void> => {
     await apiClient.delete(`/leads/${id}`);
   },
@@ -160,7 +165,7 @@ export const leadsService = {
     return res.data;
   },
 
-  rescrapeBouncedLeads: async (leadIds?: number[]): Promise<{
+  rescrapeBouncedLeads: async (leadIds?: number[], type: 'bounced' | 'failed' = 'bounced'): Promise<{
     message: string;
     data: {
       totalBounced: number;
@@ -175,18 +180,22 @@ export const leadsService = {
       }>;
     };
   }> => {
-    const res = await apiClient.post('/leads/rescrape-bounced', { leadIds });
+    const res = await apiClient.post('/leads/rescrape-bounced', { leadIds, type });
     return res.data;
   },
 
-  scrapeLead: async (id: number): Promise<{
+  scrapeLead: async (id: number, mode: 'email' | 'phone' | 'both' = 'both'): Promise<{
     message: string;
     data: Lead;
     emailFound: string | null;
     phoneFound: string | null;
     websiteFound?: string | null;
+    allEmailsFound?: string[];
+    allPhonesFound?: string[];
+    skippedEmails?: string[];
+    skippedPhones?: string[];
   }> => {
-    const res = await apiClient.post(`/leads/${id}/scrape`, {}, { timeout: 60000 });
+    const res = await apiClient.post(`/leads/${id}/scrape`, { mode }, { timeout: 60000 });
     return res.data;
   },
 };
