@@ -58,7 +58,7 @@ export const getEmailPriorityRank = (email: string | null | undefined): number =
   return 2; // Rank 2: Other valid email domains (@yahoo.com, custom domain, etc.)
 };
 
-// ─── Segment Helpers ─────────────────────────────────────────────────────────
+// â”€â”€â”€ Segment Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const buildWhereClauseFromSegmentRules = (rules: any): any => {
   if (!rules || typeof rules !== 'object') return {};
@@ -179,7 +179,7 @@ export const isLeadInSegment = (lead: any, rules: any): boolean => {
   return true;
 };
 
-// ─── Connected Leads ──────────────────────────────────────────────────────────
+// â”€â”€â”€ Connected Leads â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
@@ -350,6 +350,13 @@ export const createCampaign = asyncHandler(async (req: Request, res: Response) =
           runNumber: 1,
           status: 'PENDING'
         }
+      },
+      activityLogs: {
+        create: {
+          userId: (req as any).user?.id || 1,
+          action: 'CAMPAIGN_CREATED',
+          details: `Campaign created with status ${status || 'DRAFT'}`
+        }
       }
     },
     include: {
@@ -413,7 +420,16 @@ export const updateCampaign = asyncHandler(async (req: Request, res: Response) =
 
   const campaign = await prisma.campaign.update({
     where: { id: parseInt(id as string) },
-    data: dataToUpdate,
+    data: {
+      ...dataToUpdate,
+      activityLogs: {
+        create: {
+          userId: (req as any).user?.id || 1,
+          action: status && status !== 'DRAFT' && !name ? 'CAMPAIGN_STATUS_CHANGED' : 'CAMPAIGN_UPDATED',
+          details: `Campaign ${status ? `status changed to ${status}` : 'updated'}`
+        }
+      }
+    },
     include: {
       segments: { select: { id: true, name: true } },
       _count: { select: { leads: true } }
@@ -741,4 +757,16 @@ export const resendCampaign = asyncHandler(async (req: Request, res: Response) =
   });
 
   res.status(200).json({ message: 'Campaign resend scheduled successfully', data: newRun });
+});
+
+export const getCampaignActivityLogs = asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const logs = await prisma.activityLog.findMany({
+    where: { campaignId: parseInt(id as string) },
+    include: {
+      user: { select: { id: true, name: true, email: true } }
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+  res.status(200).json({ data: logs });
 });

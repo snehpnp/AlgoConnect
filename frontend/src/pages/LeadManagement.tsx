@@ -18,6 +18,7 @@ interface ManagementStats {
   totalLeads: number;
   bouncedLeads: number;
   failedLeads: number;
+  noWebsiteLeads: number;
 }
 
 interface MessageSendInfo {
@@ -42,7 +43,7 @@ interface ApiResponse {
   pagination: { total: number; page: number; limit: number; totalPages: number };
 }
 
-type Tab = 'all' | 'bounced' | 'failed';
+type Tab = 'all' | 'bounced' | 'failed' | 'nowebsite';
 
 const SALES_STAGES = ['New', 'Contacted', 'Follow-up', 'Qualified', 'Negotiation', 'Client Won', 'Client Lost', 'Do Not Contact'];
 
@@ -192,7 +193,7 @@ const ReasonBadge: React.FC<{ reason?: string | null; type: 'bounce' | 'fail'; d
 
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export const LeadManagement: React.FC = () => {
-  const [stats, setStats] = useState<ManagementStats>({ totalLeads: 0, bouncedLeads: 0, failedLeads: 0 });
+  const [stats, setStats] = useState<ManagementStats>({ totalLeads: 0, bouncedLeads: 0, failedLeads: 0, noWebsiteLeads: 0 });
   const [leads, setLeads] = useState<LeadWithMessages[]>([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 50, totalPages: 1 });
   const [tab, setTab] = useState<Tab>('all');
@@ -208,10 +209,12 @@ export const LeadManagement: React.FC = () => {
   const [scrapingId, setScrapingId] = useState<number | null>(null);
   const [scrapingMode, setScrapingMode] = useState<'email' | 'phone' | 'both' | null>(null);
   const [bulkScraping, setBulkScraping] = useState(false);
+  const [isFindingWebsites, setIsFindingWebsites] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [states, setStates] = useState<string[]>([]);
   const [drawerLead, setDrawerLead] = useState<Lead | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pageSize, setPageSize] = useState(50);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -232,7 +235,7 @@ export const LeadManagement: React.FC = () => {
     try {
       const res = await apiClient.get<ApiResponse>('/leads/management/stats', {
         params: {
-          tab, page: pg, limit: 50,
+          tab, page: pg, limit: pageSize,
           search: search || undefined,
           salesStage: salesStageFilter !== 'All' ? salesStageFilter : undefined,
           state: stateFilter !== 'All' ? stateFilter : undefined,
@@ -244,13 +247,13 @@ export const LeadManagement: React.FC = () => {
       setPagination(res.data.pagination);
     } catch (err) { toast.error(getErrMsg(err, 'Failed to load leads')); }
     finally { setLoading(false); }
-  }, [tab, search, salesStageFilter, stateFilter, bounceReasonFilter]);
+  }, [tab, search, salesStageFilter, stateFilter, bounceReasonFilter, pageSize]);
 
   useEffect(() => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(() => { fetchData(1, true); }, 500);
     return () => clearTimeout(searchTimer.current);
-  }, [search, salesStageFilter, stateFilter, bounceReasonFilter, tab]);
+  }, [search, salesStageFilter, stateFilter, bounceReasonFilter, tab, pageSize]);
 
   const handleDelete = async (id: number) => {
     if (!window.confirm('Delete this lead? This cannot be undone.')) return;
@@ -315,6 +318,22 @@ export const LeadManagement: React.FC = () => {
     finally { setBulkScraping(false); }
   };
 
+  const handleBulkFindWebsites = async () => {
+    const ids = selected.size > 0 ? Array.from(selected) : leads.map(l => l.id);
+    if (ids.length === 0) {
+      toast.error('No leads available on this page to search.');
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to search websites for ${ids.length} leads?`)) return;
+    setIsFindingWebsites(true);
+    try {
+      const res = await leadsService.bulkFindWebsites(ids);
+      toast.success(res.message);
+      fetchData();
+    } catch (err) { toast.error(getErrMsg(err, 'Bulk find websites failed')); }
+    finally { setIsFindingWebsites(false); }
+  };
+
   const allChecked = leads.length > 0 && leads.every(l => selected.has(l.id));
   const toggleAll = () => allChecked ? setSelected(new Set()) : setSelected(new Set(leads.map(l => l.id)));
   const toggleOne = (id: number) => setSelected(prev => {
@@ -327,6 +346,7 @@ export const LeadManagement: React.FC = () => {
     { key: 'all' as Tab, label: 'All Leads', count: stats.totalLeads, icon: <Users className="h-4 w-4" />, activeClass: 'text-blue-700 border-blue-600 bg-blue-50/70', badgeClass: 'bg-blue-100 text-blue-700' },
     { key: 'bounced' as Tab, label: 'Bounced', count: stats.bouncedLeads, icon: <AlertTriangle className="h-4 w-4" />, activeClass: 'text-amber-700 border-amber-500 bg-amber-50/70', badgeClass: 'bg-amber-100 text-amber-700' },
     { key: 'failed' as Tab, label: 'Failed', count: stats.failedLeads, icon: <XCircle className="h-4 w-4" />, activeClass: 'text-red-700 border-red-500 bg-red-50/70', badgeClass: 'bg-red-100 text-red-700' },
+    { key: 'nowebsite' as Tab, label: 'No Website', count: stats.noWebsiteLeads, icon: <Globe className="h-4 w-4" />, activeClass: 'text-indigo-700 border-indigo-500 bg-indigo-50/70', badgeClass: 'bg-indigo-100 text-indigo-700' },
   ];
 
   const pct = (n: number) => stats.totalLeads > 0 ? ((n / stats.totalLeads) * 100).toFixed(1) : '0';
@@ -548,6 +568,13 @@ export const LeadManagement: React.FC = () => {
                     Re-Scrape Selected
                   </button>
                 )}
+                {tab === 'nowebsite' && (
+                  <button onClick={handleBulkFindWebsites} disabled={isFindingWebsites}
+                    className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition-all disabled:opacity-60">
+                    {isFindingWebsites ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
+                    Find Websites
+                  </button>
+                )}
                 <button onClick={handleBulkDelete}
                   className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-all">
                   <Trash2 className="h-3.5 w-3.5" />
@@ -561,6 +588,15 @@ export const LeadManagement: React.FC = () => {
                 className="flex items-center gap-2 text-sm font-semibold px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-white hover:from-amber-600 hover:to-amber-700 transition-all shadow-lg shadow-amber-100 disabled:opacity-60">
                 {bulkScraping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
                 {bulkScraping ? 'Re-Scraping...' : `Re-Scrape All ${tab === 'bounced' ? 'Bounced' : 'Failed'}`}
+              </button>
+            )}
+            
+            {/* Bulk Find Websites All for nowebsite tab */}
+            {tab === 'nowebsite' && selected.size === 0 && stats.noWebsiteLeads > 0 && (
+              <button onClick={handleBulkFindWebsites} disabled={isFindingWebsites}
+                className="flex items-center gap-2 bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white px-5 py-2 rounded-xl text-sm font-bold shadow-md hover:shadow-lg transition-all active:translate-y-0.5 disabled:opacity-60">
+                {isFindingWebsites ? <Loader2 className="h-4 w-4 animate-spin" /> : <Globe className="h-4 w-4" />}
+                {isFindingWebsites ? 'Searching...' : 'Find All Websites'}
               </button>
             )}
           </div>
@@ -700,18 +736,28 @@ export const LeadManagement: React.FC = () => {
                     {/* Actions */}
                     <td className="px-4 py-3.5">
                       <div className="flex items-center justify-end gap-1.5">
-                        {/* View */}
                         <button onClick={() => { setDrawerLead(lead); setDrawerOpen(true); }}
                           title="View full lead details"
                           className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-all group">
                           <Eye className="h-5 w-5 group-hover:scale-110 transition-transform" />
                         </button>
 
+                        {/* Manual Google Search */}
+                        <a
+                          href={`https://www.google.com/search?q=${encodeURIComponent(lead.name + (lead.registrationNo ? ` "${lead.registrationNo}"` : ''))}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Search on Google manually"
+                          className="p-2 rounded-lg text-slate-400 hover:text-orange-600 hover:bg-orange-50 transition-all group"
+                        >
+                          <Search className="h-4 w-4 group-hover:scale-110 transition-transform" />
+                        </a>
+
                         {/* Scrape Email */}
                         <button
                           onClick={() => handleScrape(lead.id, 'email')}
                           disabled={scrapingId === lead.id}
-                          title="Scrape NEW email from website"
+                          title="Scrape NEW email (Auto-finds website if missing)"
                           className="p-2 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50 transition-all disabled:opacity-50 group">
                           {scrapingId === lead.id && scrapingMode === 'email'
                             ? <Loader2 className="h-4 w-4 animate-spin text-violet-500" />
@@ -722,7 +768,7 @@ export const LeadManagement: React.FC = () => {
                         <button
                           onClick={() => handleScrape(lead.id, 'phone')}
                           disabled={scrapingId === lead.id}
-                          title="Scrape NEW phone from website"
+                          title="Scrape NEW phone (Auto-finds website if missing)"
                           className="p-2 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-all disabled:opacity-50 group">
                           {scrapingId === lead.id && scrapingMode === 'phone'
                             ? <Loader2 className="h-4 w-4 animate-spin text-emerald-500" />
@@ -733,7 +779,7 @@ export const LeadManagement: React.FC = () => {
                         <button
                           onClick={() => handleScrape(lead.id, 'both')}
                           disabled={scrapingId === lead.id}
-                          title="Scrape email + phone from website"
+                          title="Scrape email + phone (Auto-finds website if missing)"
                           className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-all disabled:opacity-50 group">
                           {scrapingId === lead.id && scrapingMode === 'both'
                             ? <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
@@ -758,40 +804,61 @@ export const LeadManagement: React.FC = () => {
         </div>
 
         {/* Pagination */}
-        {pagination.totalPages > 1 && (
-          <div className="flex items-center justify-between px-4 py-3.5 border-t border-slate-100 bg-slate-50/50">
-            <p className="text-xs text-slate-500 font-medium">
-              {((pagination.page - 1) * pagination.limit) + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {fmt(pagination.total)} leads
-            </p>
-            <div className="flex items-center gap-2">
-              <button disabled={pagination.page <= 1} onClick={() => fetchData(pagination.page - 1)}
-                className="flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all">
-                <ChevronLeft className="h-3.5 w-3.5" /> Prev
-              </button>
-              <div className="flex items-center gap-1">
-                {Array.from({ length: Math.min(pagination.totalPages, 5) }, (_, i) => {
-                  let pg: number;
-                  if (pagination.totalPages <= 5) pg = i + 1;
-                  else if (pagination.page <= 3) pg = i + 1;
-                  else if (pagination.page >= pagination.totalPages - 2) pg = pagination.totalPages - 4 + i;
-                  else pg = pagination.page - 2 + i;
-                  return (
-                    <button key={pg} onClick={() => fetchData(pg)}
-                      className={`w-7 h-7 text-xs font-semibold rounded-lg transition-all ${pg === pagination.page ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100 border border-slate-200 bg-white'}`}>
-                      {pg}
-                    </button>
-                  );
-                })}
+        {pagination.total > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 border-t border-slate-100 bg-slate-50/50">
+            <div className="flex items-center gap-4">
+              <p className="text-xs text-slate-500 font-medium">
+                {((pagination.page - 1) * pagination.limit) + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {fmt(pagination.total)} leads
+              </p>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-500 font-medium">Per page:</span>
+                <select
+                  value={pageSize}
+                  onChange={e => { setPageSize(Number(e.target.value)); }}
+                  className="text-xs font-semibold rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-600 focus:outline-none hover:bg-slate-50 transition-all cursor-pointer"
+                >
+                  <option value="25">25</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                  <option value="200">200</option>
+                  <option value="500">500</option>
+                  <option value="1000">1000</option>
+                </select>
               </div>
-              <button disabled={pagination.page >= pagination.totalPages} onClick={() => fetchData(pagination.page + 1)}
-                className="flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all">
-                Next <ChevronRight className="h-3.5 w-3.5" />
-              </button>
             </div>
+            {pagination.totalPages > 1 && (
+              <div className="flex items-center gap-2">
+                <button disabled={pagination.page <= 1} onClick={() => fetchData(pagination.page - 1)}
+                  className="flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all">
+                  <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                </button>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.min(pagination.totalPages, 5) }, (_, i) => {
+                    let pg: number;
+                    if (pagination.totalPages <= 5) pg = i + 1;
+                    else if (pagination.page <= 3) pg = i + 1;
+                    else if (pagination.page >= pagination.totalPages - 2) pg = pagination.totalPages - 4 + i;
+                    else pg = pagination.page - 2 + i;
+                    return (
+                      <button key={pg} onClick={() => fetchData(pg)}
+                        className={`w-7 h-7 text-xs font-semibold rounded-lg transition-all ${pg === pagination.page ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100 border border-slate-200 bg-white'}`}>
+                        {pg}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button disabled={pagination.page >= pagination.totalPages} onClick={() => fetchData(pagination.page + 1)}
+                  className="flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all">
+                  Next <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
+
     </div>
+
   );
 };
 

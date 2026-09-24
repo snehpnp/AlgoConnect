@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import prisma from '../models/prismaClient';
 import { asyncHandler } from '../utils/asyncHandler';
+import { sendEmail, getEmailSenderId } from '../utils/emailService';
+import { whatsappService } from '../services/whatsapp.service';
 
 export const getTemplates = asyncHandler(async (req: Request, res: Response) => {
   const templates = await prisma.messageTemplate.findMany({
@@ -72,4 +74,38 @@ export const deleteTemplate = asyncHandler(async (req: Request, res: Response) =
   });
   
   res.status(200).json({ message: 'Template deleted successfully' });
+});
+
+export const testTemplate = asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { recipient } = req.body;
+
+  const template = await prisma.messageTemplate.findUnique({
+    where: { id: parseInt(id as string) }
+  });
+
+  if (!template) {
+    throw new Error('Template not found');
+  }
+  
+  if (!recipient) {
+    throw new Error('Recipient is required');
+  }
+
+  if (template.type === 'EMAIL') {
+    const sender = await getEmailSenderId();
+    await sendEmail({
+      from: `"Test Sender" <${sender}>`,
+      to: recipient,
+      subject: template.subject || 'Test Template Email',
+      html: template.content,
+      messageId: `test_${Date.now()}@algoconnect.local`
+    });
+  } else if (template.type === 'WHATSAPP') {
+    await whatsappService.sendMessage(recipient, template.content);
+  } else {
+    throw new Error('Unsupported template type for testing');
+  }
+
+  res.status(200).json({ message: 'Test message sent successfully' });
 });

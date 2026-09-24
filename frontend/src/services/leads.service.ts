@@ -180,7 +180,7 @@ export const leadsService = {
       }>;
     };
   }> => {
-    const res = await apiClient.post('/leads/rescrape-bounced', { leadIds, type });
+    const res = await apiClient.post('/leads/rescrape-bounced', { leadIds, type }, { timeout: 0 });
     return res.data;
   },
 
@@ -196,6 +196,11 @@ export const leadsService = {
     skippedPhones?: string[];
   }> => {
     const res = await apiClient.post(`/leads/${id}/scrape`, { mode }, { timeout: 60000 });
+    return res.data;
+  },
+
+  bulkFindWebsites: async (leadIds: number[]): Promise<{ message: string, foundCount: number }> => {
+    const res = await apiClient.post('/leads/bulk-find-websites', { leadIds }, { timeout: 0 });
     return res.data;
   },
 };

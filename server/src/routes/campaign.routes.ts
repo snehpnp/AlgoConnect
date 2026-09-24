@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getCampaigns, getCampaignById, createCampaign, updateCampaign, deleteCampaign, addLeadsToCampaign, removeLeadFromCampaign, getCampaignStats, getEngineStatus, toggleEngineStatus, sendManualMessage, getCampaignLogs, getCampaignConnectedLeads, getEngineLogs, resendCampaign } from '../controllers/campaign.controller';
+import { getCampaigns, getCampaignById, createCampaign, updateCampaign, deleteCampaign, addLeadsToCampaign, removeLeadFromCampaign, getCampaignStats, getEngineStatus, toggleEngineStatus, sendManualMessage, getCampaignLogs, getCampaignConnectedLeads, getEngineLogs, resendCampaign, getCampaignActivityLogs } from '../controllers/campaign.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 
 const router = Router();
@@ -13,6 +13,7 @@ router.get('/:id', authenticate, getCampaignById);
 router.get('/:id/connected-leads', authenticate, getCampaignConnectedLeads);
 router.get('/:id/stats', authenticate, getCampaignStats);
 router.get('/:id/logs', authenticate, getCampaignLogs);
+router.get('/:id/activity-logs', authenticate, getCampaignActivityLogs);
 router.post('/', authenticate, createCampaign);
 router.put('/:id', authenticate, updateCampaign);
 router.delete('/:id', authenticate, deleteCampaign);

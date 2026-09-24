@@ -59,14 +59,36 @@ export const messagingGateway = {
 
       // Update Lead engagementStatus if it's currently 'Not Engaged'
       const lead = await prisma.lead.findUnique({ where: { id: options.leadId } });
-      if (lead && lead.engagementStatus === 'Not Engaged') {
-        await prisma.lead.update({
-          where: { id: options.leadId },
-          data: { engagementStatus: 'Sent' }
-        });
-      }
-
+      
+      let finalContent = options.content;
       let finalHtmlContent = options.htmlContent || options.content;
+      let finalSubject = options.subject;
+
+      if (lead) {
+        if (lead.engagementStatus === 'Not Engaged') {
+          await prisma.lead.update({
+            where: { id: options.leadId },
+            data: { engagementStatus: 'Sent' }
+          });
+        }
+
+        // Variable Substitution
+        const replacements: Record<string, string> = {
+          '{{name}}': lead.name || '',
+          '{{contact_person}}': lead.contactPerson || lead.name || '',
+          '{{email}}': lead.email || '',
+          '{{phone}}': lead.phone || '',
+          '{{city}}': lead.city || '',
+          '{{company}}': lead.name || ''
+        };
+
+        for (const [key, value] of Object.entries(replacements)) {
+          const regex = new RegExp(key, 'gi');
+          finalContent = finalContent.replace(regex, value);
+          if (finalHtmlContent) finalHtmlContent = finalHtmlContent.replace(regex, value);
+          if (finalSubject) finalSubject = finalSubject.replace(regex, value);
+        }
+      }
 
       // 2. Dispatch real message if channel is EMAIL
       if (options.channel === 'EMAIL') {
@@ -106,7 +128,7 @@ export const messagingGateway = {
         await sendEmail({
          from: `"Deepmind Infotech" <` + (sender) + `>`,
           to: options.recipient,
-          subject: options.subject,
+          subject: finalSubject,
           html: finalHtmlContent,
           messageId: `${providerMessageId}@algoconnect.local`,
           attachments: options.attachments || []
@@ -118,7 +140,7 @@ export const messagingGateway = {
             data: {
               userId: lead.userId,
               title: 'Automated Email Sent',
-              message: `Email "${options.subject}" was sent to ${lead.name}.`,
+              message: `Email "${finalSubject}" was sent to ${lead.name}.`,
               type: 'EMAIL_SENT',
               relatedEntityId: msgId,
               relatedEntity: 'MessageSend'
@@ -128,7 +150,7 @@ export const messagingGateway = {
         }
       } else if (options.channel === 'WHATSAPP') {
         const { whatsappService } = require('./whatsapp.service');
-        const response = await whatsappService.sendMessage(options.recipient, options.content);
+        const response = await whatsappService.sendMessage(options.recipient, finalContent);
         
         if (options.campaignId && lead && lead.userId) {
           const notif = await prisma.notification.create({
@@ -147,7 +169,7 @@ export const messagingGateway = {
 
       const sentDetails = {
         recipient: options.recipient,
-        subject: options.subject || null,
+        subject: finalSubject || null,
         htmlContent: finalHtmlContent,
         templateId: options.templateId,
       };

@@ -1302,7 +1302,7 @@ export const getLeadManagementStats = asyncHandler(async (req: Request, res: Res
   const skip = (page - 1) * limit;
 
   // --- Aggregated counts ---
-  const [totalLeads, bouncedLeads, failedLeads] = await Promise.all([
+  const [totalLeads, bouncedLeads, failedLeads, noWebsiteLeads] = await Promise.all([
     prisma.lead.count(),
     prisma.lead.count({
       where: {
@@ -1314,6 +1314,9 @@ export const getLeadManagementStats = asyncHandler(async (req: Request, res: Res
     }),
     prisma.lead.count({
       where: { messageSends: { some: { status: 'FAILED' } } }
+    }),
+    prisma.lead.count({
+      where: { OR: [{ website: null }, { website: '' }] }
     })
   ]);
 
@@ -1362,6 +1365,10 @@ export const getLeadManagementStats = asyncHandler(async (req: Request, res: Res
         messageSends: { some: { status: 'FAILED' } }
       });
     }
+  } else if (tab === 'nowebsite') {
+    andClauses.push({
+      OR: [{ website: null }, { website: '' }]
+    });
   }
 
   const whereClause = andClauses.length > 0 ? { AND: andClauses } : {};
@@ -1400,7 +1407,7 @@ export const getLeadManagementStats = asyncHandler(async (req: Request, res: Res
 
   res.status(200).json({
     message: 'Lead management stats fetched successfully',
-    stats: { totalLeads, bouncedLeads, failedLeads },
+    stats: { totalLeads, bouncedLeads, failedLeads, noWebsiteLeads },
     data: leads,
     pagination: {
       total,
@@ -1408,6 +1415,49 @@ export const getLeadManagementStats = asyncHandler(async (req: Request, res: Res
       limit,
       totalPages: Math.ceil(total / limit)
     }
+  });
+});
+
+
+export const bulkFindWebsites = asyncHandler(async (req: Request, res: Response) => {
+  const { leadIds } = req.body;
+  if (!leadIds || !Array.isArray(leadIds) || leadIds.length === 0) {
+    return res.status(400).json({ message: 'No lead IDs provided' });
+  }
+
+  const leads = await prisma.lead.findMany({
+    where: { id: { in: leadIds }, OR: [{ website: null }, { website: '' }] },
+  });
+
+  let foundCount = 0;
+  for (const lead of leads) {
+    try {
+      const discovered = await findWebsiteFromSearch(lead.name, lead.registrationNo);
+      if (discovered) {
+        await prisma.lead.update({
+          where: { id: lead.id },
+          data: { website: discovered, hasOwnWebsite: true }
+        });
+        foundCount++;
+        await prisma.activityLog.create({
+          data: {
+            userId: (req as any).user?.id || 1,
+            action: 'WEBSITE_FOUND',
+            details: `Auto-discovered website (${discovered}) for Lead #${lead.id}`
+          }
+        });
+      }
+    } catch (error: any) {
+      console.error(`Failed to find website for ${lead.id}`, error);
+      if (error.message && error.message.includes('credits')) {
+        return res.status(400).json({ message: error.message });
+      }
+    }
+  }
+
+  res.status(200).json({ 
+    message: `Finished searching. Found websites for ${foundCount} out of ${leads.length} leads.`,
+    foundCount
   });
 });
 

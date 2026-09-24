@@ -102,5 +102,10 @@ export const campaignService = {
   toggleEngineStatus: async (isRunning: boolean): Promise<{ data: { isRunning: boolean } }> => {
     const response = await apiClient.post<{ data: { isRunning: boolean } }>('/campaigns/engine/toggle', { isRunning });
     return response.data;
+  },
+
+  getCampaignActivityLogs: async (id: number): Promise<{ data: any[] }> => {
+    const response = await apiClient.get<{ data: any[] }>(`/campaigns/${id}/activity-logs`);
+    return response.data;
   }
 };

@@ -128,6 +128,7 @@ model Campaign {
   automations        CampaignAutomation[]
   messageSends       MessageSend[]
   runs               CampaignRun[]
+  activityLogs       ActivityLog[]
 }
 
 model CampaignRun {
@@ -172,11 +173,13 @@ model ActivityLog {
   id        Int      @id @default(autoincrement())
   userId    Int?
   user      User?    @relation(fields: [userId], references: [id])
-  leadId    Int?
-  lead      Lead?    @relation(fields: [leadId], references: [id])
-  action    String
-  details   String?
-  changes   String? // JSON string or summary of old vs new values
+  leadId     Int?
+  lead       Lead?    @relation(fields: [leadId], references: [id])
+  campaignId Int?
+  campaign   Campaign? @relation(fields: [campaignId], references: [id])
+  action     String
+  details    String?
+  changes    String? // JSON string or summary of old vs new values
   createdAt DateTime @default(now())
 }
 

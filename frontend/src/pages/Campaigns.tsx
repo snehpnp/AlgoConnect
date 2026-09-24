@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Megaphone, Plus, Search, MoreVertical, Edit2, Trash2, Users, X, Loader2, Info, Settings, Mail, List, Send } from 'lucide-react';
+import { Megaphone, Plus, Search, MoreVertical, Edit2, Trash2, Users, X, Loader2, Info, Settings, Mail, List, Send, ClipboardList } from 'lucide-react';
 import { campaignService, type Campaign } from '../services/campaign.service';
 import { leadsService, type Lead } from '../services/leads.service';
 import { useAuth } from '../context/AuthContext';
@@ -30,6 +30,25 @@ export const Campaigns: React.FC = () => {
 
   // Connected Leads Modal
   const [isConnectedLeadsModalOpen, setIsConnectedLeadsModalOpen] = useState(false);
+
+  // Audit Logs state
+  const [isAuditLogsModalOpen, setIsAuditLogsModalOpen] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [auditLogsLoading, setAuditLogsLoading] = useState(false);
+
+  const openAuditLogsModal = async (campaignId: number) => {
+    setIsAuditLogsModalOpen(true);
+    setAuditLogsLoading(true);
+    setAuditLogs([]);
+    try {
+      const res = await campaignService.getCampaignActivityLogs(campaignId);
+      setAuditLogs(res.data || []);
+    } catch (err) {
+      toast.error('Failed to load audit logs');
+    } finally {
+      setAuditLogsLoading(false);
+    }
+  };
   const [connectedLeads, setConnectedLeads] = useState<any[]>([]);
   const [campaignRuns, setCampaignRuns] = useState<any[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<number | undefined>(undefined);
@@ -436,7 +455,10 @@ export const Campaigns: React.FC = () => {
                         <button onClick={() => navigate(`/campaigns/${camp.id}/edit`)} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
                           <Edit2 className="h-4 w-4" /> Edit
                         </button>
-                        <button onClick={() => handleDelete(camp.id)} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 border-t border-slate-100">
+                        <button onClick={() => { setOpenMenuId(null); openAuditLogsModal(camp.id as number); }} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                          <ClipboardList className="h-4 w-4" /> View Logs
+                        </button>
+                        <button onClick={() => handleDelete(camp.id as number)} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 border-t border-slate-100">
                           <Trash2 className="h-4 w-4" /> Delete
                         </button>
                       </div>
@@ -456,6 +478,16 @@ export const Campaigns: React.FC = () => {
                     <span className={`badge-${camp.status === 'ACTIVE' ? 'success' : 'neutral'} text-[10px] px-2 py-0.5 shadow-sm`}>
                       {camp.status}
                     </span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 mt-1">
+                  <div className="bg-slate-50 rounded-lg p-2.5 flex flex-col justify-center">
+                    <p className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider mb-1">Created At</p>
+                    <p className="text-xs font-bold text-slate-700">{new Date(camp.createdAt as string).toLocaleDateString()} {new Date(camp.createdAt as string).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+                  </div>
+                  <div className="bg-slate-50 rounded-lg p-2.5 flex flex-col justify-center">
+                    <p className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider mb-1">Updated At</p>
+                    <p className="text-xs font-bold text-slate-700">{new Date(camp.updatedAt as string).toLocaleDateString()} {new Date(camp.updatedAt as string).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
                   </div>
                 </div>
 
@@ -484,6 +516,7 @@ export const Campaigns: React.FC = () => {
                 <th className="py-4 px-6 text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Type</th>
                 <th className="py-4 px-6 text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Status</th>
                 <th className="py-4 px-6 text-[11px] font-bold text-[#64748B] uppercase tracking-wider text-center">Connected Leads</th>
+                <th className="py-4 px-6 text-[11px] font-bold text-[#64748B] uppercase tracking-wider text-left">Dates</th>
                 <th className="py-4 px-6 text-[11px] font-bold text-[#64748B] uppercase tracking-wider text-right">Actions</th>
               </tr>
             </thead>
@@ -506,27 +539,26 @@ export const Campaigns: React.FC = () => {
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100 transition-colors">
                           <Megaphone className="h-5 w-5" />
                         </div>
-                        <div>
-                          <p className="text-sm font-bold text-[#0F172A] group-hover:text-indigo-600 transition-colors">{camp.name}</p>
-                          <p className="text-xs text-slate-500 group-hover:text-indigo-400">View Details & Stats →</p>
+                        <div className="max-w-[220px]">
+                          <p className="text-sm font-semibold text-[#0F172A] group-hover:text-indigo-600 transition-colors line-clamp-2" title={camp.name}>{camp.name}</p>
+                          <p className="text-[11px] text-slate-400 font-medium group-hover:text-indigo-500 mt-1">View Details & Stats →</p>
                         </div>
                       </div>
                     </td>
-                    <td className="py-4 px-6">
-                      <span className="text-sm text-[#475569] bg-slate-100 px-2 py-1 rounded-md font-medium">
+                    <td className="py-4 px-6 align-middle">
+                      <div className="flex flex-wrap gap-1 max-w-[180px]">
                         {camp.segments && camp.segments.length > 0
-                          ? camp.segments.map(s => s.name).join(', ')
-                          : 'Manual Selection'}
-                      </span>
+                          ? camp.segments.map(s => <span key={s.id} className="text-[11px] font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">{s.name}</span>)
+                          : <span className="text-[11px] font-medium text-slate-500">Manual Selection</span>}
+                      </div>
                     </td>
-                    <td className="py-4 px-6"><span className="text-sm font-semibold text-[#0F172A]">{camp.type}</span></td>
-                    <td className="py-4 px-6">
-                      <span className={`badge-${camp.status === 'ACTIVE' ? 'success' : 'neutral'
-                        }`}>
+                    <td className="py-4 px-6 align-middle"><span className="text-xs font-semibold text-slate-700">{camp.type}</span></td>
+                    <td className="py-4 px-6 align-middle">
+                      <span className={`badge-${camp.status === 'ACTIVE' ? 'success' : 'neutral'}`}>
                         {camp.status}
                       </span>
                     </td>
-                    <td className="py-4 px-6 text-center">
+                    <td className="py-4 px-6 align-middle text-center">
                       <button
                         onClick={() => openConnectedLeadsModal(camp)}
                         className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 transition-colors"
@@ -534,6 +566,18 @@ export const Campaigns: React.FC = () => {
                         <Users className="w-3.5 h-3.5" />
                         {camp._count?.leads || 0}
                       </button>
+                    </td>
+                    <td className="py-4 px-6 align-middle whitespace-nowrap text-left">
+                      <div className="flex flex-col gap-1">
+                        <div className="text-[11px]">
+                          <span className="text-slate-400 mr-1">Created:</span>
+                          <span className="font-medium text-slate-700">{new Date(camp.createdAt as string).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}, {new Date(camp.createdAt as string).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        </div>
+                        <div className="text-[11px]">
+                          <span className="text-slate-400 mr-1">Updated:</span>
+                          <span className="font-medium text-slate-700">{new Date(camp.updatedAt as string).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}, {new Date(camp.updatedAt as string).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        </div>
+                      </div>
                     </td>
                     <td className="py-4 px-6 text-right relative">
                       <button
@@ -554,7 +598,10 @@ export const Campaigns: React.FC = () => {
                           <button onClick={() => navigate(`/campaigns/${camp.id}/edit`)} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
                             <Edit2 className="h-4 w-4" /> Edit
                           </button>
-                          <button onClick={() => handleDelete(camp.id)} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 border-t border-slate-100">
+                          <button onClick={() => { setOpenMenuId(null); openAuditLogsModal(camp.id as number); }} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                            <ClipboardList className="h-4 w-4" /> View Logs
+                          </button>
+                          <button onClick={() => handleDelete(camp.id as number)} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 border-t border-slate-100">
                             <Trash2 className="h-4 w-4" /> Delete
                           </button>
                         </div>
@@ -1046,6 +1093,49 @@ export const Campaigns: React.FC = () => {
 
             <div className="p-5 border-t border-slate-100 flex justify-end">
               <button onClick={() => setIsEngineLogsModalOpen(false)} className="btn-secondary">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Audit Logs Modal */}
+      {isAuditLogsModalOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-2xl border border-[#E2E8F0] bg-white rounded-xl shadow-2xl p-6 relative max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4 mb-4">
+              <div>
+                <h2 className="text-lg font-bold text-[#0F172A]">Campaign Audit Logs</h2>
+                <p className="text-xs text-slate-500">History of changes and actions</p>
+              </div>
+              <button onClick={() => setIsAuditLogsModalOpen(false)} className="rounded-lg p-1 text-[#64748B] hover:bg-[#F8FAFC]">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto min-h-[300px]">
+              {auditLogsLoading ? (
+                <div className="flex justify-center py-10">
+                  <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                </div>
+              ) : auditLogs.length === 0 ? (
+                <div className="text-center py-10 text-[#64748B] text-sm">No logs found for this campaign.</div>
+              ) : (
+                <div className="space-y-4">
+                  {auditLogs.map((log) => (
+                    <div key={log.id} className="p-3 bg-slate-50 rounded-lg border border-slate-100 flex flex-col gap-1">
+                      <div className="flex justify-between items-start">
+                        <span className="text-xs font-bold text-slate-700">{log.action}</span>
+                        <span className="text-[10px] text-slate-400">
+                          {new Date(log.createdAt).toLocaleDateString()} {new Date(log.createdAt).toLocaleTimeString()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600">{log.details}</p>
+                      {log.user && (
+                        <p className="text-[10px] text-slate-500 mt-1">By: {log.user.name}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
