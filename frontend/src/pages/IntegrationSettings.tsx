@@ -815,6 +815,16 @@ export const IntegrationSettings = () => {
                       {new Date(log.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
                       <br />
                       <span className="text-[10px] text-slate-400">{new Date(log.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                      {(log.sentAt || log.messageSend?.sentAt) && (
+                        <div className="text-[10px] text-blue-600 mt-0.5">
+                          Sent: {new Date((log.sentAt || log.messageSend?.sentAt) as string).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        </div>
+                      )}
+                      {(log.openedAt || log.messageSend?.openedAt) && (
+                        <div className="text-[10px] text-purple-600">
+                          Opened: {new Date((log.openedAt || log.messageSend?.openedAt) as string).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">{getChannelBadge(log.channel)}</td>
                     <td className="px-4 py-3">
