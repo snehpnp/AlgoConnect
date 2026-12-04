@@ -1,7 +1,8 @@
 import { findWebsiteFromSearch } from './src/services/leadScrape.service';
+import { getSystemSetting } from './src/controllers/settings.controller';
 
 async function run() {
-  const key = process.env.SERPER_API_KEY;
+  const key = await getSystemSetting('SERPER_API_KEY');
   const name = "Salaryse Technologies";
   const regNo = "INA000023047";
   const query = `"${name}" "${regNo}"`;

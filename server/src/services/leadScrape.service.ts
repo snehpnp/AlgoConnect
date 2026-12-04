@@ -1,3 +1,5 @@
+import { getSystemSetting } from '../controllers/settings.controller';
+
 const SKIP_DOMAINS = [
   'wikipedia.org', 'youtube.com', 'sebi.gov.in', 'moneycontrol.com',
   'economictimes.indiatimes.com', 'google.com', 'justdial.com',
@@ -94,7 +96,7 @@ export const findWebsiteFromSearch = async (
   name: string,
   registrationNo?: string | null
 ): Promise<string | null> => {
-  const key = process.env.SERPER_API_KEY;
+  const key = await getSystemSetting('SERPER_API_KEY');
   if (!key || !name) return null;
 
   const query = registrationNo ? `"${name}" "${registrationNo}"` : `"${name}" official website`;

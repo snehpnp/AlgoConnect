@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../models/prismaClient';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendEmail, getEmailSenderId } from '../utils/emailService';
+import { getSystemSetting } from './settings.controller';
 
 export const getCampaigns = asyncHandler(async (req: Request, res: Response) => {
   const campaigns = await prisma.campaign.findMany({
@@ -633,7 +634,8 @@ export const sendManualMessage = asyncHandler(async (req: Request, res: Response
     if (!recipient) throw new Error('Lead has no email address');
 
     // Generate tracking URL (fallback to localhost for local testing)
-    const backendUrl = process.env.BACKEND_URL || 'http://localhost:7700';
+    const sysBackendUrl = await getSystemSetting('BACKEND_URL');
+    const backendUrl = sysBackendUrl || 'http://localhost:7700';
     const trackingPixel = `<img src="${backendUrl}/api/track/open/${providerMessageId}" width="1" height="1" style="display:none;" alt="" />`;
     
     htmlSent = `<div style="font-family: sans-serif; white-space: pre-wrap;">${content}</div>${trackingPixel}`;

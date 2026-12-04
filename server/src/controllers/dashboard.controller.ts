@@ -282,6 +282,24 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
     failed: emailStatsRaw.reduce((acc, curr) => curr.status === 'FAILED' ? acc + curr._count.id : acc, 0),
   };
 
+  const emailFailuresRaw = await prisma.messageSend.groupBy({
+    by: ['failureReason'],
+    where: { 
+      channel: 'EMAIL',
+      status: { in: ['FAILED', 'BOUNCED'] },
+      failureReason: { not: null }
+    },
+    _count: { id: true }
+  });
+
+  const failureReasons = emailFailuresRaw
+    .filter(r => r.failureReason && r.failureReason.trim() !== '')
+    .map(r => ({
+      reason: r.failureReason,
+      count: r._count.id
+    }))
+    .sort((a, b) => b.count - a.count);
+
   res.status(200).json({
     data: {
       stats: {
@@ -315,7 +333,8 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
       invalidLeads,
       importedLeads,
       stateStats,
-      emailEngagement
+      emailEngagement,
+      failureReasons
     },
     message: 'Dashboard stats retrieved successfully'
   });

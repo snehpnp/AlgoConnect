@@ -95,6 +95,7 @@ export interface DashboardResponse {
     importedLeads?: number;
     stateStats?: { name: string; count: number }[];
     overdueFollowUpsCount?: number;
+    failureReasons?: { reason: string; count: number }[];
   };
 }
 

@@ -27,6 +27,7 @@ import { ConsentManagement } from './pages/ConsentManagement';
 import { SalesQueue } from './pages/SalesQueue';
 import { AnalyticsReports } from './pages/AnalyticsReports';
 import { IntegrationSettings } from './pages/IntegrationSettings';
+import { SystemSettings } from './pages/SystemSettings';
 import { AuditLogs } from './pages/AuditLogs';
 import { Profile } from './pages/Profile';
 import { LeadManagement } from './pages/LeadManagement';
@@ -89,6 +90,7 @@ function App() {
                 {/* Admin-only pages: accessible only by System Admin */}
                 <Route element={<ProtectedRoute allowedRoles={['System Admin']} />}>
                   <Route path="/settings/integrations" element={<IntegrationSettings />} />
+                  <Route path="/admin/system-settings" element={<SystemSettings />} />
                   <Route path="/admin/users" element={<AdminUsers />} />
                   <Route path="/admin/audit-logs" element={<AuditLogs />} />
                 </Route>

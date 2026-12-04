@@ -2,21 +2,28 @@ import * as dotenv from 'dotenv';
 dotenv.config();
 import Groq from 'groq-sdk';
 import { PrismaClient } from '@prisma/client';
+import { getSystemSetting } from '../controllers/settings.controller';
 
 const prisma = new PrismaClient();
 
 export class ChatService {
   private groq: Groq | null = null;
 
-  constructor() {
-    if (process.env.GROQ_API_KEY) {
-      this.groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-    } else {
-      console.warn('GROQ_API_KEY is not defined in environment variables.');
+  constructor() {}
+
+  private async initGroq() {
+    if (!this.groq) {
+      const groqKey = await getSystemSetting('GROQ_API_KEY');
+      if (groqKey) {
+        this.groq = new Groq({ apiKey: groqKey });
+      } else {
+        console.warn('GROQ_API_KEY is not defined in system settings.');
+      }
     }
   }
 
   async processQuery(userMessage: string): Promise<string> {
+    await this.initGroq();
     if (!this.groq) {
       return 'I am currently unavailable because the AI service is not configured.';
     }

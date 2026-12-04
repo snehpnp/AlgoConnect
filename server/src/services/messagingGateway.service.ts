@@ -1,6 +1,7 @@
 import prisma from '../models/prismaClient';
 import { sendEmail, getEmailSenderId } from '../utils/emailService';
 import { SocketService } from './socket.service';
+import { getSystemSetting } from '../controllers/settings.controller';
 
 export interface SendMessageOptions {
   leadId: number;
@@ -92,7 +93,8 @@ export const messagingGateway = {
 
       // 2. Dispatch real message if channel is EMAIL
       if (options.channel === 'EMAIL') {
-        const backendUrl = process.env.BACKEND_URL || 'http://localhost:7700';
+        const sysBackendUrl = await getSystemSetting('BACKEND_URL');
+        const backendUrl = sysBackendUrl || 'http://localhost:7700';
         
         // Rewrite links for click tracking
         const hrefRegex = /<a\s+(?:[^>]*?\s+)?href=(["'])(.*?)\1/gi;

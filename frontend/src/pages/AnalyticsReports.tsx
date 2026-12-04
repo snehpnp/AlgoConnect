@@ -202,6 +202,21 @@ export const AnalyticsReports = () => {
                   <p className="text-lg font-black text-amber-700">{data.emailEngagement.failed}</p>
                 </div>
               </div>
+
+              {/* Bounced/Failed Reasons Breakdown */}
+              {data.failureReasons && data.failureReasons.length > 0 && (
+                <div className="pt-4 border-t border-slate-100">
+                  <h3 className="text-sm font-bold text-slate-700 mb-3">Bounce & Failure Reasons</h3>
+                  <div className="space-y-2 max-h-40 overflow-y-auto custom-scrollbar pr-2">
+                    {data.failureReasons.map((r, idx) => (
+                      <div key={idx} className="flex justify-between items-center bg-slate-50 border border-slate-100 rounded-md px-3 py-2">
+                        <span className="text-xs font-medium text-slate-600 truncate mr-2" title={r.reason}>{r.reason}</span>
+                        <span className="text-xs font-bold text-slate-800 bg-slate-200/50 px-2 py-0.5 rounded">{r.count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
