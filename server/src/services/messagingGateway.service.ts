@@ -1,10 +1,12 @@
 import prisma from '../models/prismaClient';
 import { sendEmail, getEmailSenderId } from '../utils/emailService';
 import { SocketService } from './socket.service';
+import { getSystemSetting } from '../controllers/settings.controller';
 
 export interface SendMessageOptions {
   leadId: number;
   campaignId?: number;
+  campaignRunId?: number;
   templateId?: number;
   channel: 'EMAIL' | 'WHATSAPP' | 'SMS';
   recipient: string;
@@ -24,6 +26,11 @@ export const messagingGateway = {
     try {
       // 1. Create or Update the MessageSend record first so we have the ID for tracking
       if (msgId) {
+        const existing = await prisma.messageSend.findUnique({ where: { id: msgId } });
+        if (existing && existing.status === 'SENT') {
+          return { success: true, messageId: existing.id, alreadySent: true };
+        }
+        
         await prisma.messageSend.update({
           where: { id: msgId },
           data: {
@@ -36,6 +43,7 @@ export const messagingGateway = {
         const msg = await prisma.messageSend.create({
           data: {
             ...(options.campaignId ? { campaignId: options.campaignId } : {}),
+            ...(options.campaignRunId ? { campaignRunId: options.campaignRunId } : {}),
             leadId: options.leadId,
             channel: options.channel,
             subject: options.subject || null,
@@ -48,37 +56,54 @@ export const messagingGateway = {
         msgId = msg.id;
       }
 
-      // Save the actual content sent so it can be viewed in history
-      await prisma.engagementEvent.create({
-        data: {
-          messageSendId: msgId,
-          eventType: 'SENT',
-          metadataJson: { text: options.content }
-        }
-      });
+
 
       // Update Lead engagementStatus if it's currently 'Not Engaged'
       const lead = await prisma.lead.findUnique({ where: { id: options.leadId } });
-      if (lead && lead.engagementStatus === 'Not Engaged') {
-        await prisma.lead.update({
-          where: { id: options.leadId },
-          data: { engagementStatus: 'Sent' }
-        });
-      }
-
+      
+      let finalContent = options.content;
       let finalHtmlContent = options.htmlContent || options.content;
+      let finalSubject = options.subject;
+
+      if (lead) {
+        if (lead.engagementStatus === 'Not Engaged') {
+          await prisma.lead.update({
+            where: { id: options.leadId },
+            data: { engagementStatus: 'Sent' }
+          });
+        }
+
+        // Variable Substitution
+        const replacements: Record<string, string> = {
+          '{{name}}': lead.name || '',
+          '{{contact_person}}': lead.contactPerson || lead.name || '',
+          '{{email}}': lead.email || '',
+          '{{phone}}': lead.phone || '',
+          '{{city}}': lead.city || '',
+          '{{company}}': lead.name || ''
+        };
+
+        for (const [key, value] of Object.entries(replacements)) {
+          const regex = new RegExp(key, 'gi');
+          finalContent = finalContent.replace(regex, value);
+          if (finalHtmlContent) finalHtmlContent = finalHtmlContent.replace(regex, value);
+          if (finalSubject) finalSubject = finalSubject.replace(regex, value);
+        }
+      }
 
       // 2. Dispatch real message if channel is EMAIL
       if (options.channel === 'EMAIL') {
-        const backendUrl = process.env.BACKEND_URL || 'http://localhost:7700';
+        const sysBackendUrl = await getSystemSetting('BACKEND_URL');
+        const backendUrl = sysBackendUrl || 'http://localhost:7700';
         
         // Rewrite links for click tracking
-        const hrefRegex = /<a\s+(?:[^>]*?\s+)?href="([^"]*)"/gi;
+        const hrefRegex = /<a\s+(?:[^>]*?\s+)?href=(["'])(.*?)\1/gi;
         let match;
         let modifiedHtmlContent = finalHtmlContent;
 
         while ((match = hrefRegex.exec(finalHtmlContent)) !== null) {
-          const originalUrl = match[1];
+          const originalQuote = match[1];
+          const originalUrl = match[2];
           if (originalUrl.startsWith('mailto:') || originalUrl.startsWith('tel:') || originalUrl.startsWith('#')) continue;
 
           // Create tracking string
@@ -93,7 +118,7 @@ export const messagingGateway = {
           });
           
           const newUrl = `${backendUrl}/api/track/click/${trackingUrlId}`;
-          modifiedHtmlContent = modifiedHtmlContent.replace(`href="${originalUrl}"`, `href="${newUrl}"`);
+          modifiedHtmlContent = modifiedHtmlContent.replace(`href=${originalQuote}${originalUrl}${originalQuote}`, `href=${originalQuote}${newUrl}${originalQuote}`);
         }
         finalHtmlContent = modifiedHtmlContent;
 
@@ -105,7 +130,7 @@ export const messagingGateway = {
         await sendEmail({
          from: `"Deepmind Infotech" <` + (sender) + `>`,
           to: options.recipient,
-          subject: options.subject,
+          subject: finalSubject,
           html: finalHtmlContent,
           messageId: `${providerMessageId}@algoconnect.local`,
           attachments: options.attachments || []
@@ -117,7 +142,7 @@ export const messagingGateway = {
             data: {
               userId: lead.userId,
               title: 'Automated Email Sent',
-              message: `Email "${options.subject}" was sent to ${lead.name}.`,
+              message: `Email "${finalSubject}" was sent to ${lead.name}.`,
               type: 'EMAIL_SENT',
               relatedEntityId: msgId,
               relatedEntity: 'MessageSend'
@@ -127,7 +152,7 @@ export const messagingGateway = {
         }
       } else if (options.channel === 'WHATSAPP') {
         const { whatsappService } = require('./whatsapp.service');
-        const response = await whatsappService.sendMessage(options.recipient, options.content);
+        const response = await whatsappService.sendMessage(options.recipient, finalContent);
         
         if (options.campaignId && lead && lead.userId) {
           const notif = await prisma.notification.create({
@@ -146,7 +171,7 @@ export const messagingGateway = {
 
       const sentDetails = {
         recipient: options.recipient,
-        subject: options.subject || null,
+        subject: finalSubject || null,
         htmlContent: finalHtmlContent,
         templateId: options.templateId,
       };
@@ -163,9 +188,12 @@ export const messagingGateway = {
       return { success: true, messageId: sentEvent.id };
 
     } catch (error: any) {
-      console.error(`[MessagingGateway] Failed to send ${options.channel}:`, error);
-
       const isLimitError = error.statusCode === 429 || (error.message && error.message.toLowerCase().includes('limit'));
+      
+      if (!isLimitError) {
+        console.error(`[MessagingGateway] Failed to send ${options.channel}:`, error);
+      }
+
       const finalStatus = isLimitError ? 'PENDING' : 'FAILED';
 
       if (msgId) {
@@ -173,22 +201,36 @@ export const messagingGateway = {
           where: { id: msgId },
           data: {
             status: finalStatus,
-            providerMessageId: isLimitError ? undefined : `fail-${Date.now()}`
+            providerMessageId: isLimitError ? undefined : `fail-${Date.now()}`,
+            sentAt: null
           }
         });
 
-        await prisma.engagementEvent.create({
-          data: {
-            messageSendId: msgId,
-            eventType: isLimitError ? 'LIMIT_REACHED' : 'FAILED',
-            metadataJson: { error: error.message || 'Failed to dispatch' }
+        const newEventType = isLimitError ? 'LIMIT_REACHED' : 'FAILED';
+        let shouldCreateEvent = true;
+
+        if (newEventType === 'LIMIT_REACHED') {
+          const existingEvent = await prisma.engagementEvent.findFirst({
+            where: { messageSendId: msgId, eventType: 'LIMIT_REACHED' }
+          });
+          if (existingEvent) {
+            shouldCreateEvent = false;
           }
-        });
+        }
+
+        if (shouldCreateEvent) {
+          await prisma.engagementEvent.create({
+            data: {
+              messageSendId: msgId,
+              eventType: newEventType,
+              metadataJson: { error: error.message || 'Failed to dispatch' }
+            }
+          });
+        }
       }
 
-      // If it's a limit error, throw it so the campaign runner can catch it and abort the batch
       if (isLimitError) {
-        throw error;
+        return { success: false, limitReached: true, error };
       }
 
       return { success: false, error };

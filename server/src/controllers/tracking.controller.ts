@@ -12,9 +12,18 @@ const trackingPixel = Buffer.from(
 export const trackEmailOpen = async (req: Request, res: Response) => {
   try {
     const { messageId } = req.params;
+    const userAgent = Array.isArray(req.headers['user-agent'])
+      ? req.headers['user-agent'][0]
+      : (req.headers['user-agent'] || '');
+    const ip = req.ip || req.socket.remoteAddress || '';
     
     // Asynchronously process the open event so we don't block serving the image
-    emailTrackingService.processProviderWebhook(messageId as string, 'OPENED', { source: 'custom_pixel' })
+    emailTrackingService.processProviderWebhook(
+      messageId as string,
+      'OPENED',
+      { source: 'custom_pixel' },
+      { userAgent, ip }
+    )
       .catch(err => console.error('[Tracking Pixel] Error processing open event:', err));
 
   } catch (error) {

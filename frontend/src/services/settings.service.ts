@@ -41,8 +41,12 @@ export interface MessageLog {
   id: number;
   channel: string;
   eventType: string;
-  details?: string | null;
+  details?: any | null;
+  failureReason?: string | null;
   createdAt: string;
+  sentAt?: string | null;
+  openedAt?: string | null;
+  messageSend?: { sentAt?: string | null; openedAt?: string | null } | null;
   lead?: { id: number; name: string; email?: string | null; phone?: string | null } | null;
   campaign?: { id: number; name: string } | null;
 }
@@ -52,6 +56,7 @@ export interface MessageLogsParams {
   status?: string;
   dateFrom?: string;
   dateTo?: string;
+  search?: string;
   page?: number;
   limit?: number;
 }

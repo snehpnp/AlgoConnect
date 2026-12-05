@@ -30,6 +30,20 @@ export class EmailTrackingService {
         return null;
       }
 
+      // Filter out automated pre-fetch / security scanner opens right after sending
+      if (eventType === 'OPENED') {
+        const sentTime = messageSend.sentAt || messageSend.createdAt;
+        if (sentTime && Date.now() - sentTime.getTime() < 60_000) {
+          console.log(`[Tracking] Ignored immediate OPENED (<60s after send) for ${providerMessageId}`);
+          return null;
+        }
+        const ua = (metadataJson?.userAgent || '').toLowerCase();
+        if (/(bot|crawler|spider|headless|curl|wget|python-requests|proofpoint|mimecast|barracuda)/.test(ua)) {
+          console.log(`[Tracking] Ignored scanner/bot OPENED (${ua}) for ${providerMessageId}`);
+          return null;
+        }
+      }
+
       // 2. Idempotency Check: Did we already process THIS exact event type for THIS message?
       // Some events like OPENED or CLICKED can happen multiple times, but we still log them all.
       // However, if the provider sends the EXACT SAME payload due to a retry, we might want to deduplicate based on a payload ID.
@@ -41,7 +55,7 @@ export class EmailTrackingService {
           where: { messageSendId: messageSend.id, eventType }
         });
         if (existing) {
-          console.log(`[Webhook] Idempotency: Event ${eventType} already recorded for message ${messageSend.id}`);
+         
           return existing; // Already processed
         }
       }

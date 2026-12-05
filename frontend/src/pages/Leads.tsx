@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation, useParams } from 'react-router-dom';
+import { apiClient } from '../services/apiClient';
 import {
   Plus,
   Upload,
@@ -184,7 +185,168 @@ const stageColorClasses = (stage?: string) => {
 
 const SALES_STAGES = ['New', 'Contacted', 'Qualified', 'Follow-up', 'Negotiation', 'Client Won', 'Client Lost', 'Do Not Contact'];
 
+const ALL_EXPORT_COLUMNS = [
+  'S.No',
+  'ID',
+  'Name',
+  'Email',
+  'Phone',
+  'City',
+  'Email 2',
+  'Phone 2',
+  'State',
+  'Type',
+  'Source',
+  'Sales Stage',
+  'Status',
+  'Sells Algo Trading',
+  'Exchange Name',
+  'Other Listings',
+  'Assigned To',
+  'Registration No',
+  'Website',
+  'Follow Up Date',
+  'Created At',
+] as const;
+
+const DEFAULT_EXPORT_COLUMNS: string[] = ALL_EXPORT_COLUMNS.slice(0, 6);
+
+const EXPORT_COLUMNS_STORAGE_KEY = 'leads_export_columns';
+
 export const Leads: React.FC = () => {
+  const [isExporting, setIsExporting] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [selectedExportColumns, setSelectedExportColumns] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(EXPORT_COLUMNS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const valid = parsed.filter((c) => (ALL_EXPORT_COLUMNS as readonly string[]).includes(c));
+          if (valid.length > 0) return valid;
+        }
+      }
+    } catch {
+      // ignore localStorage errors
+    }
+    return DEFAULT_EXPORT_COLUMNS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(EXPORT_COLUMNS_STORAGE_KEY, JSON.stringify(selectedExportColumns));
+    } catch {
+      // ignore localStorage errors
+    }
+  }, [selectedExportColumns]);
+
+  const handleExport = async () => {
+    try {
+      setIsExporting(true);
+      const res: any = await leadsService.getLeads({
+        page: 1,
+        limit: 10000,
+        search: searchQuery || undefined,
+        state: stateFilter !== 'All' ? stateFilter : undefined,
+        city: cityFilter !== 'All' ? cityFilter : undefined,
+        type: typeFilter !== 'All' ? typeFilter : undefined,
+        sellsAlgoTrading: algoTradingFilter !== 'All' ? algoTradingFilter : undefined,
+        exchangeName: exchangeNameFilter !== 'All' ? exchangeNameFilter : undefined,
+        otherListings: otherListingsFilter !== 'All' ? otherListingsFilter : undefined,
+      });
+
+      const allRows = (res?.data || res?.leads || []).map((l: any, idx: number) => ({
+        'S.No': idx + 1,
+        'ID': l.id ?? '',
+        'Name': l.name || '',
+        'Email': l.email || '',
+        'Email 2': l.email2 || '',
+        'Phone': l.phone || '',
+        'Phone 2': l.phone2 || '',
+        'City': l.city || '',
+        'State': l.state || '',
+        'Type': l.type || '',
+        'Source': l.source || '',
+        'Sales Stage': l.salesStage || '',
+        'Status': l.status || '',
+        'Sells Algo Trading': l.sellsAlgoTrading || '',
+        'Exchange Name': l.exchangeName || '',
+        'Other Listings': l.otherListings || '',
+        'Assigned To': l.user?.name || 'Unassigned',
+        'Registration No': l.registrationNo || '',
+        'Website': l.website || '',
+        'Follow Up Date': l.nextFollowUpAt ? new Date(l.nextFollowUpAt).toLocaleDateString('en-IN') : '',
+        'Created At': l.createdAt ? new Date(l.createdAt).toLocaleDateString('en-IN') : '',
+      }));
+
+      if (allRows.length === 0) {
+        alert('No leads found for the selected filters.');
+        return;
+      }
+
+      const headers = ALL_EXPORT_COLUMNS.filter((col) => selectedExportColumns.includes(col));
+      if (headers.length === 0) {
+        alert('Please select at least one column to export.');
+        return;
+      }
+      const rows = allRows;
+      const escapeHtml = (val: any) =>
+        String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
+      const headerHtml = headers
+        .map(
+          (h) =>
+            `<th style="background-color:#1E3A8A;color:#FFFFFF;font-family:Calibri,sans-serif;font-size:13pt;font-weight:bold;padding:10px 14px;border:1px solid #1E40AF;text-align:left;white-space:nowrap;${h === 'Phone' || h === 'Phone 2' ? 'min-width:160px;width:160px;' : ''}">${escapeHtml(h)}</th>`
+        )
+        .join('');
+
+      const bodyHtml = rows
+        .map((row: any, idx: number) => {
+          const bg = idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF';
+          const cells = headers
+            .map((h) => {
+              const isPhone = h === 'Phone' || h === 'Phone 2';
+              const style = `background-color:${bg};color:#0F172A;font-family:Calibri,sans-serif;font-size:11pt;padding:7px 14px;border:1px solid #CBD5E1;white-space:nowrap;${isPhone ? 'min-width:160px;width:160px;mso-number-format:\\@;' : ''}`;
+              return `<td style="${style}">${escapeHtml(row[h])}</td>`;
+            })
+            .join('');
+          return `<tr>${cells}</tr>`;
+        })
+        .join('');
+
+      const excelHtml = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+        <head><meta charset="UTF-8" /></head>
+        <body>
+          <table border="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+            <thead><tr>${headerHtml}</tr></thead>
+            <tbody>${bodyHtml}</tbody>
+          </table>
+        </body>
+        </html>
+      `;
+
+      const blob = new Blob([excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const today = new Date().toISOString().slice(0, 10);
+      link.href = url;
+      link.setAttribute('download', `leads_export_${today}.xls`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Export failed:', err);
+      alert('Failed to export leads. Please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
   const navigate = useNavigate();
   const location = useLocation();
   const { id } = useParams<{ id?: string }>();
@@ -201,6 +363,34 @@ export const Leads: React.FC = () => {
   const [showSavedViews, setShowSavedViews] = useState(false);
 
   // Rescrape Bounced Leads State
+  const [isBulkScraping, setIsBulkScraping] = useState(false);
+
+  const handleBulkScrape = async () => {
+    setIsBulkScraping(true);
+    try {
+      const res: any = await apiClient.post(
+        '/leads/bulk-find-websites',
+        {
+          leadIds: selectedLeadIds.length > 0 ? selectedLeadIds : undefined,
+          filters: selectedLeadIds.length === 0 ? {
+            search: searchQuery || undefined,
+            state: stateFilter !== 'All' ? stateFilter : undefined,
+            city: cityFilter !== 'All' ? cityFilter : undefined,
+            type: typeFilter !== 'All' ? typeFilter : undefined,
+            status: unifiedStatusFilter !== 'All' ? unifiedStatusFilter : undefined,
+          } : undefined,
+        },
+        { timeout: 300000 }
+      );
+      const data = res?.data?.data ?? res?.data ?? res;
+      toast.success(data?.message || 'Scraping started/completed for unscraped leads!');
+      fetchLeads();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to scrape leads');
+    } finally {
+      setIsBulkScraping(false);
+    }
+  };
   const [isRescraping, setIsRescraping] = useState(false);
   const [rescrapeReport, setRescrapeReport] = useState<{
     isOpen: boolean;
@@ -224,7 +414,7 @@ export const Leads: React.FC = () => {
     try {
       const response: any = await leadsService.rescrapeBouncedLeads(selectedLeadIds.length > 0 ? selectedLeadIds : undefined);
       toast.dismiss(toastId);
-      
+
       const reportData = response?.data || {
         totalBounced: response?.processedCount || 0,
         rescrapedCount: response?.processedCount || 0,
@@ -301,27 +491,27 @@ export const Leads: React.FC = () => {
 
   const initialFilter = location.state?.unifiedStatus || 'All';
   const [unifiedStatusFilter, setUnifiedStatusFilter] = useState(initialFilter);
-  const [bouncedFilter, setBouncedFilter] = useState(location.state?.bouncedFilter || 'All');
   const [typeFilter, setTypeFilter] = useState(location.state?.typeFilter || 'All');
   const [stateFilter, setStateFilter] = useState(location.state?.stateFilter || 'All');
   const [cityFilter, setCityFilter] = useState(location.state?.cityFilter || 'All');
-  const [websiteStatusFilter, setWebsiteStatusFilter] = useState(location.state?.websiteStatusFilter || 'All');
   const [algoTradingFilter, setAlgoTradingFilter] = useState(location.state?.algoTradingFilter || 'All');
   const [exchangeNameFilter, setExchangeNameFilter] = useState(location.state?.exchangeNameFilter || 'All');
   const [otherListingsFilter, setOtherListingsFilter] = useState(location.state?.otherListingsFilter || 'All');
+  const [campaignStatusFilter, setCampaignStatusFilter] = useState(location.state?.campaignStatusFilter || 'All');
+  const [dataFilter, setDataFilter] = useState(location.state?.dataFilter || 'All');
 
   // Sync state if navigation occurs (e.g. clicking dashboard cards again)
   useEffect(() => {
     if (location.state) {
       setUnifiedStatusFilter(location.state.unifiedStatus || 'All');
-      setBouncedFilter(location.state.bouncedFilter || 'All');
       setTypeFilter(location.state.typeFilter || 'All');
       setStateFilter(location.state.stateFilter || 'All');
       setCityFilter(location.state.cityFilter || 'All');
-      setWebsiteStatusFilter(location.state.websiteStatusFilter || 'All');
       setAlgoTradingFilter(location.state.algoTradingFilter || 'All');
       setExchangeNameFilter(location.state.exchangeNameFilter || 'All');
       setOtherListingsFilter(location.state.otherListingsFilter || 'All');
+      setCampaignStatusFilter(location.state.campaignStatusFilter || 'All');
+      setDataFilter(location.state.dataFilter || 'All');
     }
   }, [location.state]);
   const [filterOptions, setFilterOptions] = useState<{ states: string[], cities: string[], types: string[], exchanges: string[] }>({ states: [], cities: [], types: [], exchanges: [] });
@@ -459,14 +649,14 @@ export const Leads: React.FC = () => {
         limit: PAGE_SIZE,
         search: searchQuery || undefined,
         unifiedStatus: unifiedStatusFilter === 'All' ? undefined : unifiedStatusFilter,
-        bounced: bouncedFilter === 'All' ? undefined : bouncedFilter,
         type: typeFilter === 'All' ? undefined : typeFilter,
         state: stateFilter === 'All' ? undefined : stateFilter,
         city: cityFilter === 'All' ? undefined : cityFilter,
-        websiteStatus: websiteStatusFilter === 'All' ? undefined : websiteStatusFilter,
         sellsAlgoTrading: algoTradingFilter === 'All' ? undefined : algoTradingFilter,
         exchangeName: exchangeNameFilter === 'All' ? undefined : exchangeNameFilter,
         otherListings: otherListingsFilter === 'All' ? undefined : otherListingsFilter,
+        campaignStatus: campaignStatusFilter === 'All' ? undefined : campaignStatusFilter,
+        dataFilter: dataFilter === 'All' ? undefined : dataFilter,
         sortBy: scoreSort !== 'none' ? 'leadScore' : undefined,
         order: scoreSort !== 'none' ? scoreSort : undefined
       });
@@ -485,12 +675,12 @@ export const Leads: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [page, searchQuery, unifiedStatusFilter, bouncedFilter, typeFilter, stateFilter, cityFilter, websiteStatusFilter, algoTradingFilter, exchangeNameFilter, otherListingsFilter, scoreSort]);
+  }, [page, searchQuery, unifiedStatusFilter, typeFilter, stateFilter, cityFilter, algoTradingFilter, exchangeNameFilter, otherListingsFilter, campaignStatusFilter, scoreSort, dataFilter]);
 
   // Reset to page 1 on search, filter or sort change
   useEffect(() => {
     setPage(1);
-  }, [searchQuery, unifiedStatusFilter, bouncedFilter, typeFilter, stateFilter, cityFilter, websiteStatusFilter, algoTradingFilter, exchangeNameFilter, otherListingsFilter, scoreSort]);
+  }, [searchQuery, unifiedStatusFilter, typeFilter, stateFilter, cityFilter, algoTradingFilter, exchangeNameFilter, otherListingsFilter, campaignStatusFilter, scoreSort, dataFilter]);
 
   // Handle immediate page loading for scroll and debounced loading for search/filters
   useEffect(() => {
@@ -578,7 +768,7 @@ export const Leads: React.FC = () => {
     if (!name) return;
     const newView = {
       name,
-      filters: { stateFilter, cityFilter, unifiedStatusFilter, bouncedFilter, typeFilter, websiteStatusFilter, algoTradingFilter, exchangeNameFilter, otherListingsFilter }
+      filters: { stateFilter, cityFilter, unifiedStatusFilter, typeFilter, dataFilter, algoTradingFilter, exchangeNameFilter, otherListingsFilter }
     };
     const newSavedViews = [...savedViews, newView];
     setSavedViews(newSavedViews);
@@ -590,9 +780,8 @@ export const Leads: React.FC = () => {
     setStateFilter(filters.stateFilter || 'All');
     setCityFilter(filters.cityFilter || 'All');
     setUnifiedStatusFilter(filters.unifiedStatusFilter || 'All');
-    setBouncedFilter(filters.bouncedFilter || 'All');
     setTypeFilter(filters.typeFilter || 'All');
-    setWebsiteStatusFilter(filters.websiteStatusFilter || 'All');
+    setDataFilter(filters.dataFilter || 'All');
     setAlgoTradingFilter(filters.algoTradingFilter || 'All');
     setExchangeNameFilter(filters.exchangeNameFilter || 'All');
     setOtherListingsFilter(filters.otherListingsFilter || 'All');
@@ -605,7 +794,7 @@ export const Leads: React.FC = () => {
     localStorage.setItem('algoConnect_savedViews', JSON.stringify(newViews));
   };
 
-  const hasActiveFilters = stateFilter !== 'All' || cityFilter !== 'All' || unifiedStatusFilter !== 'All' || bouncedFilter !== 'All' || typeFilter !== 'All' || websiteStatusFilter !== 'All' || algoTradingFilter !== 'All' || exchangeNameFilter !== 'All' || otherListingsFilter !== 'All';
+  const hasActiveFilters = stateFilter !== 'All' || cityFilter !== 'All' || unifiedStatusFilter !== 'All' || typeFilter !== 'All' || dataFilter !== 'All' || algoTradingFilter !== 'All' || exchangeNameFilter !== 'All' || otherListingsFilter !== 'All' || campaignStatusFilter !== 'All';
 
   return (
     <div className="relative flex gap-6 pb-24 sm:pb-20">
@@ -626,6 +815,15 @@ export const Leads: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
+              onClick={handleBulkScrape}
+              disabled={isBulkScraping}
+              className="btn-secondary flex-1 sm:flex-none justify-center !px-3 sm:!px-4 text-xs sm:text-sm"
+              title="Scrape websites, secondary emails & phones for unscraped leads"
+            >
+              {isBulkScraping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 text-amber-500" />}
+              <span>{isBulkScraping ? 'Scraping...' : 'Scrape Leads'}</span>
+            </button>
+            <button
               onClick={() => navigate('/leads/import')}
               className="btn-secondary flex-1 sm:flex-none justify-center !px-3 sm:!px-4 text-xs sm:text-sm"
             >
@@ -634,21 +832,11 @@ export const Leads: React.FC = () => {
             </button>
             <button
               className="btn-secondary flex-1 sm:flex-none justify-center !px-3 sm:!px-4 text-xs sm:text-sm"
-              onClick={() => {
-                const params = new URLSearchParams();
-                if (stateFilter !== 'All') params.set('stateFilter', stateFilter);
-                if (cityFilter !== 'All') params.set('cityFilter', cityFilter);
-                if (typeFilter !== 'All') params.set('typeFilter', typeFilter);
-                if (algoTradingFilter !== 'All') params.set('sellsAlgoTrading', algoTradingFilter);
-                if (exchangeNameFilter !== 'All') params.set('exchangeName', exchangeNameFilter);
-                if (otherListingsFilter !== 'All') params.set('otherListings', otherListingsFilter);
-                if (searchQuery) params.set('search', searchQuery);
-                const baseUrl = (import.meta as any).env?.VITE_API_URL || '';
-                window.open(`${baseUrl}/api/leads/export/csv?${params.toString()}`, '_blank');
-              }}
+              disabled={isExporting}
+              onClick={() => setShowExportModal(true)}
             >
-              <Download className="h-4 w-4" />
-              <span>Export</span>
+              {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              <span>{isExporting ? 'Exporting...' : 'Export'}</span>
             </button>
             <button
               onClick={() => handleOpenForm()}
@@ -662,7 +850,7 @@ export const Leads: React.FC = () => {
 
         {/* Filter Bar & Saved Views */}
         <div className="glass-panel rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col gap-3 mx-1 sm:mx-0">
-          {(bouncedFilter === 'BOUNCED' || unifiedStatusFilter === 'BOUNCED') && (
+          {unifiedStatusFilter === 'BOUNCED' && (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-gradient-to-r from-orange-50 via-amber-50 to-orange-50 border border-orange-200/80 rounded-xl p-3">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-orange-500 text-white rounded-lg shadow-sm">
@@ -773,23 +961,12 @@ export const Leads: React.FC = () => {
                 </select>
 
                 <select
-                  value={bouncedFilter}
-                  onChange={(e) => setBouncedFilter(e.target.value)}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[150px] w-full font-bold text-slate-800 border-orange-300 bg-orange-50/40 focus:border-orange-500"
-                >
-                  <option value="All">All Bounce Status</option>
-                  <option value="BOUNCED">🛑 Bounced Leads</option>
-                  <option value="NOT_BOUNCED">🟢 Not Bounced</option>
-                </select>
-
-                <select
                   value={unifiedStatusFilter}
                   onChange={(e) => setUnifiedStatusFilter(e.target.value)}
                   className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[150px] w-full"
                 >
                   <option value="All">All Statuses</option>
-                  <option value="BOUNCED">🛑 Bounced Leads</option>
-                  <option value="NOT_BOUNCED">🟢 Not Bounced</option>
+
                   <option value="IMPORTED">Imported</option>
                   <option value="UNVERIFIED">Unverified</option>
                   <option value="NEW">New (Verified)</option>
@@ -804,16 +981,21 @@ export const Leads: React.FC = () => {
                   <option value="LOST">Client Lost</option>
                   <option value="DNC">Do Not Contact</option>
                   <option value="INVALID">Invalid/Inactive</option>
+                  <option value="BOUNCED">🛑 Bounced Leads</option>
+                  <option value="NOT_BOUNCED">🟢 Not Bounced</option>
                 </select>
 
                 <select
-                  value={websiteStatusFilter}
-                  onChange={(e) => setWebsiteStatusFilter(e.target.value)}
+                  value={dataFilter}
+                  onChange={(e) => setDataFilter(e.target.value)}
                   className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[140px] w-full"
                 >
-                  <option value="All">All Websites</option>
+                  <option value="All">All Data</option>
+                  <option value="MissingEmail">Missing Email</option>
+                  <option value="MissingEmail2">Missing Email 2</option>
+                  <option value="MissingPhone">Missing Phone</option>
+                  <option value="NoWebsite">Missing Website</option>
                   <option value="HasWebsite">Has Website</option>
-                  <option value="NoWebsite">No Website</option>
                 </select>
 
                 <select
@@ -845,6 +1027,22 @@ export const Leads: React.FC = () => {
                   <option value="All">Other Listings (All)</option>
                   <option value="Yes">Yes</option>
                   <option value="No">No</option>
+                </select>
+
+                <select
+                  value={campaignStatusFilter}
+                  onChange={(e) => setCampaignStatusFilter(e.target.value)}
+                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[150px] w-full"
+                >
+                  <option value="All">All Campaign Status</option>
+                  <option value="QUEUED">Pending / Queued</option>
+                  <option value="SENT">Sent</option>
+                  <option value="DELIVERED">Delivered</option>
+                  <option value="OPENED">Opened</option>
+                  <option value="REPLIED">Replied</option>
+                  <option value="CLICKED">Clicked</option>
+                  <option value="BOUNCED">Bounced</option>
+                  <option value="FAILED">Failed</option>
                 </select>
 
                 <button
@@ -981,7 +1179,7 @@ export const Leads: React.FC = () => {
 
                           <div className="flex-1 min-w-0">
                             <div className="flex items-start justify-between gap-2">
-                              <p className="font-bold text-sm text-slate-800 truncate">{lead.name}</p>
+                              <p className={`font-bold text-sm truncate ${!lead.website ? 'text-red-600' : 'text-slate-800'}`}>{lead.name}</p>
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1009,6 +1207,16 @@ export const Leads: React.FC = () => {
                               {lead.engagementStatus === 'Bounced' && (
                                 <span className="inline-flex items-center gap-1 rounded-md bg-orange-100 px-2 py-0.5 text-[10px] font-extrabold text-orange-800 border border-orange-300">
                                   🛑 Bounced
+                                </span>
+                              )}
+                              {lead.messageSends && lead.messageSends.length > 0 && (
+                                <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold ring-1 ring-inset ${lead.messageSends[0].status === 'SENT' ? 'bg-blue-50 text-blue-700 ring-blue-700/20' :
+                                    lead.messageSends[0].status === 'OPENED' ? 'bg-amber-50 text-amber-700 ring-amber-700/20' :
+                                      lead.messageSends[0].status === 'REPLIED' ? 'bg-emerald-50 text-emerald-700 ring-emerald-700/20' :
+                                        lead.messageSends[0].status === 'BOUNCED' ? 'bg-orange-50 text-orange-700 ring-orange-700/20' :
+                                          'bg-slate-50 text-slate-700 ring-slate-700/20'
+                                  }`}>
+                                  {lead.messageSends[0].status.charAt(0).toUpperCase() + lead.messageSends[0].status.slice(1).toLowerCase()}
                                 </span>
                               )}
                             </div>
@@ -1077,6 +1285,7 @@ export const Leads: React.FC = () => {
                       <th className="py-4 px-4 w-[100px]">Type</th>
                       <th className="py-4 px-4 w-[120px]">Reg No.</th>
                       <th className="py-4 px-4 w-[150px] text-center">Stage (Edit)</th>
+                      <th className="py-4 px-4 w-[120px] text-center">Campaign Status</th>
                       <th
                         onClick={() => {
                           setScoreSort(prev => prev === 'none' ? 'desc' : prev === 'desc' ? 'asc' : 'none');
@@ -1153,16 +1362,16 @@ export const Leads: React.FC = () => {
                                     href={lead.website ? lead.website : `https://www.google.com/search?q=${encodeURIComponent(lead.name)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="font-semibold text-primary hover:underline group block min-w-0"
+                                    className={`font-semibold hover:underline group block min-w-0 ${!lead.website ? 'text-red-600' : 'text-primary'}`}
                                     title="Click to search on Google"
                                   >
                                     {lead.name}
                                   </a>
                                   {lead.engagementStatus === 'Bounced' && (
-                                     <span className="inline-flex items-center gap-1 mt-1 rounded-md bg-orange-100 px-2 py-0.5 text-[10px] font-extrabold text-orange-800 border border-orange-300">
-                                       🛑 Bounced
-                                     </span>
-                                   )}
+                                    <span className="inline-flex items-center gap-1 mt-1 rounded-md bg-orange-100 px-2 py-0.5 text-[10px] font-extrabold text-orange-800 border border-orange-300">
+                                      🛑 Bounced
+                                    </span>
+                                  )}
                                   {lead.user ? (
                                     <div className="flex items-center gap-1.5 mt-1" title={`Assigned to ${lead.user.name}`}>
                                       <div className="flex h-4 w-4 items-center justify-center rounded-full bg-slate-200 text-[9px] font-bold text-slate-600">
@@ -1250,6 +1459,22 @@ export const Leads: React.FC = () => {
                                   <option key={stage} value={stage}>{stage}</option>
                                 ))}
                               </select>
+                            </td>
+
+                            {/* Campaign Status */}
+                            <td className="py-4 px-6 text-center">
+                              {lead.messageSends && lead.messageSends.length > 0 ? (
+                                <span className={`inline-flex items-center rounded-md px-2.5 py-1.5 text-xs font-bold ring-1 ring-inset ${lead.messageSends[0].status === 'SENT' ? 'bg-blue-50 text-blue-700 ring-blue-700/20' :
+                                    lead.messageSends[0].status === 'OPENED' ? 'bg-amber-50 text-amber-700 ring-amber-700/20' :
+                                      lead.messageSends[0].status === 'REPLIED' ? 'bg-emerald-50 text-emerald-700 ring-emerald-700/20' :
+                                        lead.messageSends[0].status === 'BOUNCED' ? 'bg-orange-50 text-orange-700 ring-orange-700/20' :
+                                          'bg-slate-50 text-slate-700 ring-slate-700/20'
+                                  }`}>
+                                  {lead.messageSends[0].status.charAt(0).toUpperCase() + lead.messageSends[0].status.slice(1).toLowerCase()}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 text-xs font-medium">—</span>
+                              )}
                             </td>
 
                             {/* Lead Score */}
@@ -1445,6 +1670,10 @@ export const Leads: React.FC = () => {
           setIsFormOpen(true);
           handleCloseDrawer();
         }}
+        onLeadUpdated={(updated) => {
+          setSelectedLead(updated);
+          setLeads(prev => prev.map(l => l.id === updated.id ? { ...l, ...updated } : l));
+        }}
       />
 
       <DirectMailModal
@@ -1480,472 +1709,472 @@ export const Leads: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto custom-scrollbar p-6 sm:p-8">
               <form onSubmit={handleSaveLead} className="space-y-8">
-              {/* Basic Details */}
-              <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
-                <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
-                <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
-                  <UserIcon className="h-4 w-4 text-primary" /> Basic Details
-                </h3>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.name || ''}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                    placeholder="Enter full name"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Basic Details */}
+                <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
+                  <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
+                  <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
+                    <UserIcon className="h-4 w-4 text-primary" /> Basic Details
+                  </h3>
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Email</label>
-                    <input
-                      type="email"
-                      pattern="^[^\s@]+@[^\s@]+\.[^\s@]+$"
-                      title="Enter a valid email address"
-                      value={formData.email || ''}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="e.g. john@example.com"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Email 2</label>
-                    <input
-                      type="email"
-                      pattern="^[^\s@]+@[^\s@]+\.[^\s@]+$"
-                      title="Enter a valid email address"
-                      value={formData.email2 || ''}
-                      onChange={(e) => setFormData({ ...formData, email2: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="Secondary email"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Phone</label>
-                    <input
-                      type="tel"
-                      pattern="^\+?[0-9\s\-\(\)]{7,15}$"
-                      title="Enter a valid phone number (min 7 digits)"
-                      value={formData.phone || ''}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="e.g. +91 9876543210"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Phone 2</label>
-                    <input
-                      type="tel"
-                      pattern="^\+?[0-9\s\-\(\)]{7,15}$"
-                      title="Enter a valid phone number (min 7 digits)"
-                      value={formData.phone2 || ''}
-                      onChange={(e) => setFormData({ ...formData, phone2: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="Secondary phone"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Contact Person</label>
+                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Name *</label>
                     <input
                       type="text"
-                      value={formData.contactPerson || ''}
-                      onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
+                      required
+                      value={formData.name || ''}
+                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="Name of contact person"
+                      placeholder="Enter full name"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Website</label>
-                    <input
-                      type="url"
-                      pattern="https?://.+"
-                      title="Include http:// or https://"
-                      value={formData.website || ''}
-                      onChange={(e) => setFormData({ ...formData, website: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="https://example.com"
-                    />
-                  </div>
-                </div>
-              </div>
 
-              {/* Status & Segmentation */}
-              <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
-                <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
-                <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-primary" /> Status & Segment
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Sales Stage</label>
-                    <select
-                      value={formData.salesStage || 'New'}
-                      onChange={(e) => setFormData({ ...formData, salesStage: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                    >
-                      {SALES_STAGES.map(stage => (
-                        <option key={stage} value={stage}>{stage}</option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Email</label>
+                      <input
+                        type="email"
+                        pattern="^[^\s@]+@[^\s@]+\.[^\s@]+$"
+                        title="Enter a valid email address"
+                        value={formData.email || ''}
+                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="e.g. john@example.com"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Email 2</label>
+                      <input
+                        type="email"
+                        pattern="^[^\s@]+@[^\s@]+\.[^\s@]+$"
+                        title="Enter a valid email address"
+                        value={formData.email2 || ''}
+                        onChange={(e) => setFormData({ ...formData, email2: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="Secondary email"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Verification</label>
-                    <select
-                      value={formData.verificationStatus || 'Unverified'}
-                      onChange={(e) => setFormData({ ...formData, verificationStatus: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                    >
-                      <option value="Imported">Imported</option>
-                      <option value="Enrichment Pending">Enrichment Pending</option>
-                      <option value="Active">Active</option>
-                      <option value="Likely Inactive">Likely Inactive</option>
-                      <option value="Unverified">Unverified</option>
-                      <option value="Duplicate">Duplicate</option>
-                    </select>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Phone</label>
+                      <input
+                        type="tel"
+                        pattern="^\+?[0-9\s\-\(\)]{7,15}$"
+                        title="Enter a valid phone number (min 7 digits)"
+                        value={formData.phone || ''}
+                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="e.g. +91 9876543210"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Phone 2</label>
+                      <input
+                        type="tel"
+                        pattern="^\+?[0-9\s\-\(\)]{7,15}$"
+                        title="Enter a valid phone number (min 7 digits)"
+                        value={formData.phone2 || ''}
+                        onChange={(e) => setFormData({ ...formData, phone2: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="Secondary phone"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Contact Person</label>
+                      <input
+                        type="text"
+                        value={formData.contactPerson || ''}
+                        onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="Name of contact person"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Website</label>
+                      <input
+                        type="url"
+                        pattern="https?://.+"
+                        title="Include http:// or https://"
+                        value={formData.website || ''}
+                        onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="https://example.com"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Engagement</label>
-                    <select
-                      value={formData.engagementStatus || 'Not Engaged'}
-                      onChange={(e) => setFormData({ ...formData, engagementStatus: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                    >
-                      <option value="Not Engaged">Not Engaged</option>
-                      <option value="Sent">Sent</option>
-                      <option value="Delivered">Delivered</option>
-                      <option value="Opened">Opened</option>
-                      <option value="Clicked">Clicked</option>
-                      <option value="Replied">Replied</option>
-                      <option value="Demo Requested">Demo Requested</option>
-                    </select>
+                {/* Status & Segmentation */}
+                <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
+                  <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
+                  <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
+                    <Activity className="h-4 w-4 text-primary" /> Status & Segment
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Sales Stage</label>
+                      <select
+                        value={formData.salesStage || 'New'}
+                        onChange={(e) => setFormData({ ...formData, salesStage: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                      >
+                        {SALES_STAGES.map(stage => (
+                          <option key={stage} value={stage}>{stage}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Verification</label>
+                      <select
+                        value={formData.verificationStatus || 'Unverified'}
+                        onChange={(e) => setFormData({ ...formData, verificationStatus: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                      >
+                        <option value="Imported">Imported</option>
+                        <option value="Enrichment Pending">Enrichment Pending</option>
+                        <option value="Active">Active</option>
+                        <option value="Likely Inactive">Likely Inactive</option>
+                        <option value="Unverified">Unverified</option>
+                        <option value="Duplicate">Duplicate</option>
+                      </select>
+                    </div>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Consent</label>
-                    <select
-                      value={formData.consentStatus || 'Unknown'}
-                      onChange={(e) => setFormData({ ...formData, consentStatus: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                    >
-                      <option value="Unknown">Unknown</option>
-                      <option value="Opted In">Opted In</option>
-                      <option value="Opted Out">Opted Out</option>
-                      <option value="Implied B2B">Implied B2B</option>
-                    </select>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Engagement</label>
+                      <select
+                        value={formData.engagementStatus || 'Not Engaged'}
+                        onChange={(e) => setFormData({ ...formData, engagementStatus: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                      >
+                        <option value="Not Engaged">Not Engaged</option>
+                        <option value="Sent">Sent</option>
+                        <option value="Delivered">Delivered</option>
+                        <option value="Opened">Opened</option>
+                        <option value="Clicked">Clicked</option>
+                        <option value="Replied">Replied</option>
+                        <option value="Demo Requested">Demo Requested</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Consent</label>
+                      <select
+                        value={formData.consentStatus || 'Unknown'}
+                        onChange={(e) => setFormData({ ...formData, consentStatus: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                      >
+                        <option value="Unknown">Unknown</option>
+                        <option value="Opted In">Opted In</option>
+                        <option value="Opted Out">Opted Out</option>
+                        <option value="Implied B2B">Implied B2B</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Type</label>
+                      <select
+                        value={formData.type || 'Manual'}
+                        onChange={(e) => setFormData({ ...formData, type: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                      >
+                        <option value="Manual">Manual</option>
+                        <option value="IA">IA</option>
+                        <option value="Sub Broker">Sub Broker</option>
+                        <option value="RA">RA</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Source</label>
+                      <input
+                        type="text"
+                        value={formData.source || ''}
+                        onChange={(e) => setFormData({ ...formData, source: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="e.g. Website Signup"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Type</label>
-                    <select
-                      value={formData.type || 'Manual'}
-                      onChange={(e) => setFormData({ ...formData, type: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                    >
-                      <option value="Manual">Manual</option>
-                      <option value="IA">IA</option>
-                      <option value="Sub Broker">Sub Broker</option>
-                      <option value="RA">RA</option>
-                    </select>
+                {/* Company & Registration */}
+                <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
+                  <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
+                  <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-primary" /> Company & Registration
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Registration No</label>
+                      <input
+                        type="text"
+                        pattern="^[A-Za-z0-9\s\-]{3,25}$"
+                        title="Enter a valid registration number"
+                        value={formData.registrationNo || ''}
+                        onChange={(e) => setFormData({ ...formData, registrationNo: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="e.g. REG12345"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Validity</label>
+                      <input
+                        type="text"
+                        value={formData.validity || ''}
+                        onChange={(e) => setFormData({ ...formData, validity: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="e.g. 2025-12-31"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Source</label>
-                    <input
-                      type="text"
-                      value={formData.source || ''}
-                      onChange={(e) => setFormData({ ...formData, source: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="e.g. Website Signup"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Trade Name</label>
+                      <input
+                        type="text"
+                        value={formData.tradeName || ''}
+                        onChange={(e) => setFormData({ ...formData, tradeName: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="e.g. AlgoTech Solutions"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Exchange Name</label>
+                      <input
+                        type="text"
+                        value={formData.exchangeName || ''}
+                        onChange={(e) => setFormData({ ...formData, exchangeName: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="e.g. NSE, BSE"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Company & Registration */}
-              <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
-                <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
-                <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
-                  <Building2 className="h-4 w-4 text-primary" /> Company & Registration
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Location */}
+                <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
+                  <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
+                  <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
+                    <MapPin className="h-4 w-4 text-primary" /> Location
+                  </h3>
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Registration No</label>
+                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Address</label>
                     <input
                       type="text"
-                      pattern="^[A-Za-z0-9\s\-]{3,25}$"
-                      title="Enter a valid registration number"
-                      value={formData.registrationNo || ''}
-                      onChange={(e) => setFormData({ ...formData, registrationNo: e.target.value })}
+                      value={formData.address || ''}
+                      onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="e.g. REG12345"
+                      placeholder="Full street address"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Validity</label>
-                    <input
-                      type="text"
-                      value={formData.validity || ''}
-                      onChange={(e) => setFormData({ ...formData, validity: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="e.g. 2025-12-31"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">City</label>
+                      <input
+                        type="text"
+                        value={formData.city || ''}
+                        onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="City"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">State</label>
+                      <input
+                        type="text"
+                        value={formData.state || ''}
+                        onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="State"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Pincode</label>
+                      <input
+                        type="text"
+                        pattern="^[0-9A-Za-z\s\-]{3,10}$"
+                        title="Enter a valid pincode/zipcode"
+                        value={formData.pincode || ''}
+                        onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="Pincode"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Fax</label>
+                      <input
+                        type="tel"
+                        pattern="^\+?[0-9\s\-\(\)]{7,15}$"
+                        title="Enter a valid fax number"
+                        value={formData.fax || ''}
+                        onChange={(e) => setFormData({ ...formData, fax: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="Fax number"
+                      />
+                    </div>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Trade Name</label>
-                    <input
-                      type="text"
-                      value={formData.tradeName || ''}
-                      onChange={(e) => setFormData({ ...formData, tradeName: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="e.g. AlgoTech Solutions"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Exchange Name</label>
-                    <input
-                      type="text"
-                      value={formData.exchangeName || ''}
-                      onChange={(e) => setFormData({ ...formData, exchangeName: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="e.g. NSE, BSE"
-                    />
-                  </div>
-                </div>
-              </div>
 
-              {/* Location */}
-              <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
-                <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
-                <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-primary" /> Location
-                </h3>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Address</label>
-                  <input
-                    type="text"
-                    value={formData.address || ''}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                    placeholder="Full street address"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">City</label>
-                    <input
-                      type="text"
-                      value={formData.city || ''}
-                      onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="City"
-                    />
+                {/* Socials */}
+                <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
+                  <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
+                  <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
+                    <Link className="h-4 w-4 text-primary" /> Social Links
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">LinkedIn</label>
+                      <input
+                        type="url"
+                        pattern="https?://.+"
+                        title="Include http:// or https://"
+                        value={formData.linkedin || ''}
+                        onChange={(e) => setFormData({ ...formData, linkedin: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="https://linkedin.com/in/..."
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Twitter</label>
+                      <input
+                        type="url"
+                        pattern="https?://.+"
+                        title="Include http:// or https://"
+                        value={formData.twitter || ''}
+                        onChange={(e) => setFormData({ ...formData, twitter: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="https://twitter.com/..."
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Facebook</label>
+                      <input
+                        type="url"
+                        pattern="https?://.+"
+                        title="Include http:// or https://"
+                        value={formData.facebook || ''}
+                        onChange={(e) => setFormData({ ...formData, facebook: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="https://facebook.com/..."
+                      />
+                    </div>
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">State</label>
-                    <input
-                      type="text"
-                      value={formData.state || ''}
-                      onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="State"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Pincode</label>
-                    <input
-                      type="text"
-                      pattern="^[0-9A-Za-z\s\-]{3,10}$"
-                      title="Enter a valid pincode/zipcode"
-                      value={formData.pincode || ''}
-                      onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="Pincode"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Fax</label>
-                    <input
-                      type="tel"
-                      pattern="^\+?[0-9\s\-\(\)]{7,15}$"
-                      title="Enter a valid fax number"
-                      value={formData.fax || ''}
-                      onChange={(e) => setFormData({ ...formData, fax: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="Fax number"
+                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Other Listings / URLs</label>
+                    <textarea
+                      value={formData.otherListings || ''}
+                      onChange={(e) => setFormData({ ...formData, otherListings: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300 min-h-[100px] resize-none"
+                      placeholder="Enter multiple URLs (e.g. separated by commas or lines) of platforms you work with..."
                     />
                   </div>
                 </div>
-              </div>
 
-              {/* Socials */}
-              <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
-                <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
-                <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
-                  <Link className="h-4 w-4 text-primary" /> Social Links
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {/* Enrichment Data */}
+                <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
+                  <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
+                  <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
+                    <Briefcase className="h-4 w-4 text-primary" /> Enrichment Data
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Sells Algo Trading?</label>
+                      <input
+                        type="text"
+                        value={formData.sellsAlgoTrading || ''}
+                        onChange={(e) => setFormData({ ...formData, sellsAlgoTrading: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="Yes / No"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Broker Partner</label>
+                      <input
+                        type="text"
+                        value={formData.brokerPartner || ''}
+                        onChange={(e) => setFormData({ ...formData, brokerPartner: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="e.g. Zerodha, AngelOne"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Company Size</label>
+                      <input
+                        type="text"
+                        value={formData.companySizeEstimate || ''}
+                        onChange={(e) => setFormData({ ...formData, companySizeEstimate: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="e.g. 10-50 employees"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Logo URL</label>
+                      <input
+                        type="url"
+                        pattern="https?://.+"
+                        title="Include http:// or https://"
+                        value={formData.logoUrl || ''}
+                        onChange={(e) => setFormData({ ...formData, logoUrl: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
+                        placeholder="https://example.com/logo.png"
+                      />
+                    </div>
+                  </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">LinkedIn</label>
-                    <input
-                      type="url"
-                      pattern="https?://.+"
-                      title="Include http:// or https://"
-                      value={formData.linkedin || ''}
-                      onChange={(e) => setFormData({ ...formData, linkedin: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="https://linkedin.com/in/..."
+                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Products Offered</label>
+                    <textarea
+                      value={formData.productsOffered || ''}
+                      onChange={(e) => setFormData({ ...formData, productsOffered: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300 min-h-[100px] resize-none"
+                      placeholder="List of products..."
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Twitter</label>
-                    <input
-                      type="url"
-                      pattern="https?://.+"
-                      title="Include http:// or https://"
-                      value={formData.twitter || ''}
-                      onChange={(e) => setFormData({ ...formData, twitter: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="https://twitter.com/..."
+                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Services Summary</label>
+                    <textarea
+                      value={formData.servicesSummary || ''}
+                      onChange={(e) => setFormData({ ...formData, servicesSummary: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300 min-h-[100px] resize-none"
+                      placeholder="Brief description of services..."
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Facebook</label>
-                    <input
-                      type="url"
-                      pattern="https?://.+"
-                      title="Include http:// or https://"
-                      value={formData.facebook || ''}
-                      onChange={(e) => setFormData({ ...formData, facebook: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="https://facebook.com/..."
+                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Enrichment Notes</label>
+                    <textarea
+                      value={formData.enrichmentNotes || ''}
+                      onChange={(e) => setFormData({ ...formData, enrichmentNotes: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300 min-h-[100px] resize-none"
+                      placeholder="Additional notes from enrichment..."
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Other Listings / URLs</label>
-                  <textarea
-                    value={formData.otherListings || ''}
-                    onChange={(e) => setFormData({ ...formData, otherListings: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300 min-h-[100px] resize-none"
-                    placeholder="Enter multiple URLs (e.g. separated by commas or lines) of platforms you work with..."
-                  />
-                </div>
-              </div>
 
-              {/* Enrichment Data */}
-              <div className="bg-white border border-slate-200/60 shadow-sm rounded-2xl p-6 sm:p-8 space-y-6 transition-all hover:border-primary/30 relative overflow-hidden group">
-                <div className="absolute top-0 left-0 w-1.5 h-full bg-slate-200 group-hover:bg-primary transition-colors"></div>
-                <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-2">
-                  <Briefcase className="h-4 w-4 text-primary" /> Enrichment Data
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Sells Algo Trading?</label>
-                    <input
-                      type="text"
-                      value={formData.sellsAlgoTrading || ''}
-                      onChange={(e) => setFormData({ ...formData, sellsAlgoTrading: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="Yes / No"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Broker Partner</label>
-                    <input
-                      type="text"
-                      value={formData.brokerPartner || ''}
-                      onChange={(e) => setFormData({ ...formData, brokerPartner: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="e.g. Zerodha, AngelOne"
-                    />
-                  </div>
+                <div className="flex items-center justify-end gap-3 pt-6 mt-4 border-t border-slate-200/60 sticky bottom-0 bg-slate-50 py-4 px-6 sm:px-8 -mx-6 sm:-mx-8 -mb-6 sm:-mb-8 z-10 shadow-[0_-10px_15px_-3px_rgba(0,0,0,0.05)]">
+                  <button
+                    type="button"
+                    onClick={() => setIsFormOpen(false)}
+                    className="px-6 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-all"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="btn-primary !px-8 !py-2.5 text-sm font-bold shadow-md hover:shadow-lg rounded-xl"
+                  >
+                    {isSubmitting ? 'Saving...' : 'Save Lead'}
+                  </button>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Company Size</label>
-                    <input
-                      type="text"
-                      value={formData.companySizeEstimate || ''}
-                      onChange={(e) => setFormData({ ...formData, companySizeEstimate: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="e.g. 10-50 employees"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Logo URL</label>
-                    <input
-                      type="url"
-                      pattern="https?://.+"
-                      title="Include http:// or https://"
-                      value={formData.logoUrl || ''}
-                      onChange={(e) => setFormData({ ...formData, logoUrl: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300"
-                      placeholder="https://example.com/logo.png"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Products Offered</label>
-                  <textarea
-                    value={formData.productsOffered || ''}
-                    onChange={(e) => setFormData({ ...formData, productsOffered: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300 min-h-[100px] resize-none"
-                    placeholder="List of products..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Services Summary</label>
-                  <textarea
-                    value={formData.servicesSummary || ''}
-                    onChange={(e) => setFormData({ ...formData, servicesSummary: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300 min-h-[100px] resize-none"
-                    placeholder="Brief description of services..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-slate-500 uppercase tracking-wider">Enrichment Notes</label>
-                  <textarea
-                    value={formData.enrichmentNotes || ''}
-                    onChange={(e) => setFormData({ ...formData, enrichmentNotes: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition-all placeholder:text-slate-400 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/10 hover:border-slate-300 min-h-[100px] resize-none"
-                    placeholder="Additional notes from enrichment..."
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-6 mt-4 border-t border-slate-200/60 sticky bottom-0 bg-slate-50 py-4 px-6 sm:px-8 -mx-6 sm:-mx-8 -mb-6 sm:-mb-8 z-10 shadow-[0_-10px_15px_-3px_rgba(0,0,0,0.05)]">
-                <button
-                  type="button"
-                  onClick={() => setIsFormOpen(false)}
-                  className="px-6 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-all"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="btn-primary !px-8 !py-2.5 text-sm font-bold shadow-md hover:shadow-lg rounded-xl"
-                >
-                  {isSubmitting ? 'Saving...' : 'Save Lead'}
-                </button>
-              </div>
-            </form>
+              </form>
             </div>
           </div>
         </div>
@@ -1955,7 +2184,7 @@ export const Leads: React.FC = () => {
       {rescrapeReport.isOpen && rescrapeReport.data && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-md p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-6 sm:p-8 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-200 my-6">
-            
+
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-5 mb-6">
               <div className="flex items-center gap-3.5">
@@ -2085,6 +2314,97 @@ export const Leads: React.FC = () => {
                 className="btn-primary !px-8 !py-2.5 text-sm font-bold rounded-xl shadow-md hover:shadow-lg transition-all"
               >
                 Done & Return to Leads
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showExportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Select Export Columns</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Default 6 columns selected. Choose optional columns below.</p>
+              </div>
+              <button
+                onClick={() => setShowExportModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between py-3">
+              <span className="text-xs font-medium text-slate-600">
+                {selectedExportColumns.length} of {ALL_EXPORT_COLUMNS.length} selected
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedExportColumns(DEFAULT_EXPORT_COLUMNS)}
+                  className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200"
+                >
+                  Default (6)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedExportColumns([...ALL_EXPORT_COLUMNS])}
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100"
+                >
+                  Select All
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-64 overflow-y-auto py-2">
+              {ALL_EXPORT_COLUMNS.map((col) => {
+                const checked = selectedExportColumns.includes(col);
+                return (
+                  <label
+                    key={col}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                      checked
+                        ? 'bg-blue-50/70 border-blue-200 text-slate-900 font-medium'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => {
+                        setSelectedExportColumns((prev) =>
+                          prev.includes(col) ? prev.filter((c) => c !== col) : [...prev, col]
+                        );
+                      }}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="truncate">{col}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-4 mt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                className="btn-secondary !px-4 !py-2 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isExporting || selectedExportColumns.length === 0}
+                onClick={async () => {
+                  setShowExportModal(false);
+                  await handleExport();
+                }}
+                className="btn-primary !px-5 !py-2 text-xs"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export ({selectedExportColumns.length})</span>
               </button>
             </div>
           </div>

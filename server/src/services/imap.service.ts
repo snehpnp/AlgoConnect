@@ -13,7 +13,7 @@ export const checkIMAPReplies = async () => {
     });
 
     if (!imapSetting || !imapSetting.isActive || !imapSetting.host || !imapSetting.apiKey || !imapSetting.apiSecret) {
-      console.log('[IMAP] IMAP (EMAIL) is not configured or is inactive.');
+      console.log('[' + new Date().toISOString() + '] -', '[IMAP] IMAP (EMAIL) is not configured or is inactive.');
       return;
     }
 
@@ -49,7 +49,7 @@ export const checkIMAPReplies = async () => {
     const messages = await connection.search(searchCriteria, fetchOptions);
     if (messages.length > 0) {
 
-      console.log(`[IMAP] Found ${messages.length} unseen messages.`);
+      console.log('[' + new Date().toISOString() + '] -', `[IMAP] Found ${messages.length} unseen messages.`);
 
       for (const item of messages) {
         const all = item.parts.find((part: any) => part.which === '');
@@ -66,7 +66,7 @@ export const checkIMAPReplies = async () => {
           const senderEmail = mail.from.value[0].address;
           if (!senderEmail) continue;
 
-          console.log(`[IMAP] Processing email from: ${senderEmail}`);
+          console.log('[' + new Date().toISOString() + '] -', `[IMAP] Processing email from: ${senderEmail}`);
 
           // --- CHECK FOR BOUNCE ---
           const senderLower = senderEmail.toLowerCase();
@@ -78,10 +78,32 @@ export const checkIMAPReplies = async () => {
             subjectLower.includes('undelivered mail');
 
           if (isBounce) {
-            console.log(`[IMAP] Detected bounce email.`);
+            console.log('[' + new Date().toISOString() + '] -', `[IMAP] Detected bounce email.`);
             const textContent = mail.text || '';
             const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
             const matchedEmails = textContent.match(emailRegex) || [];
+
+            let failureReason = 'Unknown Bounce';
+            const textLower = textContent.toLowerCase();
+            
+            const errorMatch = textContent.match(/((?:55\d|45\d|5\.\d\.\d|4\.\d\.\d)\s+[^\r\n]+|Diagnostic-Code:\s*smtp;[^\r\n]+)/i);
+            const exactDetail = errorMatch ? ` | Detail: ${errorMatch[0].replace(/Diagnostic-Code:\s*smtp;\s*/i, '').substring(0, 150)}` : '';
+
+            if (textLower.match(/address not found|user unknown|no such user|invalid address|not exist|bad address|recipient rejected/)) {
+              failureReason = 'Hard Bounce - Address Not Found';
+            } else if (textLower.match(/mailbox full|quota exceeded|over quota/)) {
+              failureReason = 'Soft Bounce - Mailbox Full';
+            } else if (textLower.match(/blocked|spam|rejected|blacklisted|policy|dmarc|spf/)) {
+              failureReason = 'Blocked - Spam or Policy Rejection';
+            } else if (textLower.match(/domain not found|dns/)) {
+              failureReason = 'Hard Bounce - Domain/DNS Error';
+            } else if (textLower.match(/relay access denied|relaying denied/)) {
+              failureReason = 'Hard Bounce - Relay Denied';
+            } else if (textLower.match(/timeout|try again later|temporarily deferred/)) {
+              failureReason = 'Soft Bounce - Timeout/Temporary';
+            }
+
+            failureReason = failureReason + exactDetail;
 
             const failedEmails = matchedEmails.map(e => e.toLowerCase()).filter(e =>
               !e.includes('mailer-daemon') && !e.includes('postmaster')
@@ -90,7 +112,7 @@ export const checkIMAPReplies = async () => {
             if (failedEmails.length > 0) {
               // Usually the first non-system email is the bounced recipient
               const bouncedEmail = failedEmails[0];
-              console.log(`[IMAP] Found bounced recipient: ${bouncedEmail}`);
+              console.log('[' + new Date().toISOString() + '] -', `[IMAP] Found bounced recipient: ${bouncedEmail}`);
 
               const lead = await prisma.lead.findFirst({
                 where: {
@@ -112,7 +134,8 @@ export const checkIMAPReplies = async () => {
                     where: { id: lastSend.id },
                     data: {
                       status: 'BOUNCED',
-                      bouncedAt: new Date()
+                      bouncedAt: new Date(),
+                      failureReason: failureReason
                     }
                   });
 
@@ -122,7 +145,7 @@ export const checkIMAPReplies = async () => {
                       eventType: 'BOUNCED',
                       metadataJson: {
                         subject: mail.subject,
-                        error: 'Address not found / Delivery Failed'
+                        error: failureReason
                       }
                     }
                   });
@@ -131,7 +154,7 @@ export const checkIMAPReplies = async () => {
                     where: { id: lead.id },
                     data: { engagementStatus: 'Bounced' }
                   });
-                  console.log(`[IMAP] Successfully logged BOUNCE for Lead ID: ${lead.id}`);
+                  console.log('[' + new Date().toISOString() + '] -', `[IMAP] Successfully logged BOUNCE for Lead ID: ${lead.id}`);
                 }
               }
             }
@@ -150,7 +173,7 @@ export const checkIMAPReplies = async () => {
           });
 
           if (lead) {
-            console.log(`[IMAP] Matched email to Lead ID: ${lead.id}`);
+            console.log('[' + new Date().toISOString() + '] -', `[IMAP] Matched email to Lead ID: ${lead.id}`);
 
             // Find the most recent MessageSend for this lead
             const lastSend = await prisma.messageSend.findFirst({
@@ -159,7 +182,18 @@ export const checkIMAPReplies = async () => {
             });
 
             if (lastSend) {
-              console.log(`[IMAP] Logging reply for MessageSend ID: ${lastSend.id}`);
+              console.log('[' + new Date().toISOString() + '] -', `[IMAP] Logging reply for MessageSend ID: ${lastSend.id}`);
+
+              const uniqueMsgId = mail.messageId || `imap-${id}`;
+              
+              const existingReply = await prisma.emailReply.findFirst({
+                where: { providerMessageId: uniqueMsgId }
+              });
+
+              if (existingReply) {
+                console.log('[' + new Date().toISOString() + '] -', `[IMAP] Reply already exists in DB (UID: ${id}). Skipping.`);
+                continue;
+              }
 
               // Log the reply
               await prisma.emailReply.create({
@@ -169,7 +203,7 @@ export const checkIMAPReplies = async () => {
                   fromEmail: senderEmail,
                   subject: mail.subject || 'No Subject',
                   body: mail.text || 'No Body',
-                  providerMessageId: mail.messageId || `imap-${id}-${Date.now()}`
+                  providerMessageId: uniqueMsgId
                 }
               });
 
@@ -225,20 +259,20 @@ export const checkIMAPReplies = async () => {
                 data: { engagementStatus: 'Replied' }
               });
 
-              console.log(`[IMAP] Successfully updated CRM for Lead ID: ${lead.id}`);
+              console.log('[' + new Date().toISOString() + '] -', `[IMAP] Successfully updated CRM for Lead ID: ${lead.id}`);
             } else {
-              console.log(`[IMAP] Lead found but no previous MessageSend found.`);
+              console.log('[' + new Date().toISOString() + '] -', `[IMAP] Lead found but no previous MessageSend found.`);
             }
           }
         } catch (err) {
-          console.error(`[IMAP] Error processing message UID ${id}:`, err);
+          console.log('[' + new Date().toISOString() + '] -', `[IMAP] Error processing message UID ${id}:`, err);
         }
       }
 
-      console.log('[IMAP] IMAP reply check completed.');
+      console.log('[' + new Date().toISOString() + '] -', '[IMAP] IMAP reply check completed.');
     }
     connection.end();
   } catch (error) {
-    console.error('[IMAP] Error connecting or checking IMAP:', error);
+    console.log('[' + new Date().toISOString() + '] -', '[IMAP] Error connecting or checking IMAP:', error);
   }
 };

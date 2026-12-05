@@ -2,16 +2,23 @@ import { useEffect, useState } from 'react';
 import {
   getTemplates,
   deleteTemplate,
+  testTemplate,
   type MessageTemplate
 } from '../services/template.service';
-import { Plus, Edit2, Trash2, X, Eye, PhoneCall, Mail } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Eye, PhoneCall, Mail, Send, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
 
 export const MessageTemplates = () => {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<MessageTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [previewTemplate, setPreviewTemplate] = useState<MessageTemplate | null>(null);
+  
+  const [testModalOpen, setTestModalOpen] = useState(false);
+  const [testTemplateData, setTestTemplateData] = useState<MessageTemplate | null>(null);
+  const [testRecipient, setTestRecipient] = useState('');
+  const [isTesting, setIsTesting] = useState(false);
 
   const generateGmailPreview = (content: string, subject: string) => {
     return `
@@ -47,7 +54,7 @@ export const MessageTemplates = () => {
                 <div class="gmail-to">to me <span style="font-size: 10px; margin-left: 4px; color: #555;">▼</span></div>
               </div>
             </div>
-            <div class="gmail-timestamp">${new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} (0 minutes ago)</div>
+            <div class="gmail-timestamp">${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (0 minutes ago)</div>
           </div>
           <div class="gmail-content">
             ${content}
@@ -90,12 +97,28 @@ export const MessageTemplates = () => {
     }
   };
 
+  const handleTestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testTemplateData || !testRecipient.trim()) return;
+    setIsTesting(true);
+    try {
+      await testTemplate(testTemplateData.id, testRecipient);
+      toast.success('Test message sent successfully');
+      setTestModalOpen(false);
+      setTestRecipient('');
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || err.message || 'Failed to send test message');
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
   if (loading) {
     return <div className="p-6">Loading templates...</div>;
   }
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-8xl mx-auto">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Message Templates</h1>
@@ -144,7 +167,7 @@ export const MessageTemplates = () => {
                     </div>
                   </div>
                 </div>
-                
+
                 <div className="text-gray-500 text-xs line-clamp-2 bg-gray-50 p-2 rounded-lg border border-gray-100">
                   {template.type === 'EMAIL'
                     ? template.content.replace(new RegExp('<[^>]*>?', 'gm'), '') // Strip HTML
@@ -158,6 +181,17 @@ export const MessageTemplates = () => {
                     title="Preview Content"
                   >
                     <Eye className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      setTestTemplateData(template);
+                      setTestRecipient('');
+                      setTestModalOpen(true);
+                    }}
+                    className="text-gray-400 hover:text-indigo-600 p-2 hover:bg-indigo-50 rounded-lg transition-colors"
+                    title="Send Test"
+                  >
+                    <Send className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => navigate(`/templates/${template.id}/edit`)}
@@ -187,7 +221,7 @@ export const MessageTemplates = () => {
                 <th className="p-4 font-medium">Name</th>
                 <th className="p-4 font-medium">Type</th>
                 <th className="p-4 font-medium">Status</th>
-                <th className="p-4 font-medium">Content Preview</th>
+
                 <th className="p-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
@@ -223,11 +257,7 @@ export const MessageTemplates = () => {
                         {template.status}
                       </span>
                     </td>
-                    <td className="p-4 text-gray-500 text-sm max-w-xs truncate">
-                      {template.type === 'EMAIL'
-                        ? template.content.replace(new RegExp('<[^>]*>?', 'gm'), '') // Strip HTML for plain text preview in table
-                        : template.content}
-                    </td>
+
                     <td className="p-4 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <button
@@ -236,6 +266,17 @@ export const MessageTemplates = () => {
                           title="Preview Content"
                         >
                           <Eye className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setTestTemplateData(template);
+                            setTestRecipient('');
+                            setTestModalOpen(true);
+                          }}
+                          className="text-gray-400 hover:text-indigo-600 p-2 hover:bg-indigo-50 rounded-lg transition-colors"
+                          title="Send Test"
+                        >
+                          <Send className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => navigate(`/templates/${template.id}/edit`)}
@@ -320,6 +361,61 @@ export const MessageTemplates = () => {
                 Close Preview
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Test Template Modal */}
+      {testModalOpen && testTemplateData && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="flex justify-between items-center p-4 border-b border-gray-100 bg-gray-50/50">
+              <h3 className="font-bold text-gray-900 flex items-center gap-2">
+                <Send className="w-5 h-5 text-indigo-600" />
+                Test Template: {testTemplateData.name}
+              </h3>
+              <button
+                onClick={() => setTestModalOpen(false)}
+                className="text-gray-400 hover:text-gray-600 p-1.5 hover:bg-gray-100 rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleTestSubmit} className="p-6">
+              <div className="mb-6">
+                <label className="block text-sm font-semibold text-gray-700 mb-2">
+                  {testTemplateData.type === 'EMAIL' ? 'Test Email Address' : 'Test Phone Number'}
+                </label>
+                <input
+                  type={testTemplateData.type === 'EMAIL' ? 'email' : 'tel'}
+                  required
+                  placeholder={testTemplateData.type === 'EMAIL' ? 'youremail@example.com' : '+91 9876543210'}
+                  value={testRecipient}
+                  onChange={e => setTestRecipient(e.target.value)}
+                  className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
+                />
+                <p className="text-xs text-gray-500 mt-2">
+                  We will send a real test message using this template to the {testTemplateData.type === 'EMAIL' ? 'email address' : 'phone number'} provided.
+                </p>
+              </div>
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setTestModalOpen(false)}
+                  className="px-5 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-xl transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isTesting || !testRecipient.trim()}
+                  className="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl flex items-center shadow-md shadow-indigo-200 transition-all active:scale-95"
+                >
+                  {isTesting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
+                  {isTesting ? 'Sending...' : 'Send Test'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

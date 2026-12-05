@@ -5,6 +5,7 @@
     "@nestjs/platform-express": "^11.0.1",
     "@prisma/client": "^6.10.1",
     "@types/nodemailer": "^8.0.1",
+    "axios": "^1.20.0",
     "bcrypt": "^6.0.0",
     "bullmq": "^6.3.4",
     "cookie-parser": "^1.4.7",
@@ -73,13 +74,11 @@
     "start": "node dist/server.js",
     "dev": "nodemon --ignore whatsapp-auth/ src/server.ts",
     "build": "tsc",
-    "db:sync": "node scripts/sync-db.js"
+    "db:sync": "node scripts/sync-db.js",
+    "reset-bounced": "ts-node scripts/reset-bounced.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
-  "prisma": {
-    "seed": "ts-node prisma/seed.ts"
-  }
+  "type": "commonjs"
 }

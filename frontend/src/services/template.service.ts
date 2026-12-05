@@ -37,3 +37,8 @@ export const deleteTemplate = async (id: number) => {
   const response = await apiClient.delete(`/templates/${id}`);
   return response.data;
 };
+
+export const testTemplate = async (id: number, recipient: string) => {
+  const response = await apiClient.post(`/templates/${id}/test`, { recipient });
+  return response.data;
+};

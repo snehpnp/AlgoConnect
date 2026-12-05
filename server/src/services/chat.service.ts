@@ -2,21 +2,28 @@ import * as dotenv from 'dotenv';
 dotenv.config();
 import Groq from 'groq-sdk';
 import { PrismaClient } from '@prisma/client';
+import { getSystemSetting } from '../controllers/settings.controller';
 
 const prisma = new PrismaClient();
 
 export class ChatService {
   private groq: Groq | null = null;
 
-  constructor() {
-    if (process.env.GROQ_API_KEY) {
-      this.groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-    } else {
-      console.warn('GROQ_API_KEY is not defined in environment variables.');
+  constructor() {}
+
+  private async initGroq() {
+    if (!this.groq) {
+      const groqKey = await getSystemSetting('GROQ_API_KEY');
+      if (groqKey) {
+        this.groq = new Groq({ apiKey: groqKey });
+      } else {
+        console.warn('GROQ_API_KEY is not defined in system settings.');
+      }
     }
   }
 
   async processQuery(userMessage: string): Promise<string> {
+    await this.initGroq();
     if (!this.groq) {
       return 'I am currently unavailable because the AI service is not configured.';
     }
@@ -24,7 +31,7 @@ export class ChatService {
     try {
       // Step 1: Generate SQL from natural language
       const sqlQuery = await this.generateSQL(userMessage);
-      console.log(`[ChatService] Generated SQL: ${sqlQuery}`);
+      
 
       if (sqlQuery === 'INVALID') {
         return "I can only answer questions related to your AlgoConnect database (Leads, Campaigns, etc.). How can I help you with that?";
@@ -79,6 +86,34 @@ Table "Campaign" (
   type VARCHAR,
   status VARCHAR
 )
+Table "MessageSend" (
+  id INT,
+  "campaignId" INT,
+  "leadId" INT,
+  channel VARCHAR,
+  status VARCHAR,
+  "sentAt" TIMESTAMP,
+  "createdAt" TIMESTAMP
+)
+Table "EmailReply" (
+  id INT,
+  "messageSendId" INT,
+  "leadId" INT,
+  "fromEmail" VARCHAR,
+  "receivedAt" TIMESTAMP
+)
+Table "EngagementEvent" (
+  id INT,
+  "messageSendId" INT,
+  "eventType" VARCHAR,
+  "eventTime" TIMESTAMP
+)
+Table "Segment" (
+  id INT,
+  name VARCHAR,
+  description VARCHAR,
+  "createdAt" TIMESTAMP
+)
 
 Rules:
 1. Return ONLY the raw SQL query. No markdown, no backticks, no explanations.
@@ -89,7 +124,7 @@ Rules:
 `;
 
     const response = await this.groq!.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
       messages: [
         { role: 'system', content: schemaDetails },
         { role: 'user', content: userMessage }
@@ -133,7 +168,7 @@ Write a clear, concise, and helpful response to the user's question using ONLY t
 `;
 
     const response = await this.groq!.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
       messages: [
         { role: 'user', content: prompt }
       ],

@@ -4,6 +4,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { messagingGateway } from '../services/messagingGateway.service';
 import { SocketService } from '../services/socket.service';
 import { RoutingService } from '../services/routing.service';
+import { findWebsiteFromSearch, scrapeWebsiteContactInfo } from '../services/leadScrape.service';
 
 export const sendDirectMessage = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
@@ -164,8 +165,8 @@ export const getLeads = asyncHandler(async (req: Request, res: Response) => {
   const sellsAlgoTrading = (req.query.sellsAlgoTrading as string) || 'All';
   const exchangeName = (req.query.exchangeName as string) || 'All';
   const otherListings = (req.query.otherListings as string) || 'All';
-  
-  const bounced = (req.query.bounced as string) || (req.query.bouncedFilter as string) || 'All';
+  const campaignStatus = (req.query.campaignStatus as string) || 'All';
+  const dataFilter = (req.query.dataFilter as string) || 'All';
 
   const skip = (page - 1) * limit;
   const where: any = {};
@@ -237,19 +238,7 @@ export const getLeads = asyncHandler(async (req: Request, res: Response) => {
   
   if (verificationStatus && verificationStatus !== 'All') where.verificationStatus = verificationStatus;
   
-  if (bounced && bounced !== 'All') {
-    if (bounced === 'BOUNCED' || bounced === 'Bounced') {
-      where.OR = [
-        { engagementStatus: 'Bounced' },
-        { messageSends: { some: { status: 'BOUNCED' } } }
-      ];
-    } else if (bounced === 'NOT_BOUNCED' || bounced === 'Not Bounced' || bounced === 'NotBounced') {
-      where.AND = [
-        { engagementStatus: { not: 'Bounced' } },
-        { messageSends: { none: { status: 'BOUNCED' } } }
-      ];
-    }
-  }
+
 
   if (engagementStatus && engagementStatus !== 'All') {
     if (engagementStatus === 'BOUNCED' || engagementStatus === 'Bounced') {
@@ -271,20 +260,28 @@ export const getLeads = asyncHandler(async (req: Request, res: Response) => {
   if (state && state !== 'All') where.state = state;
   if (city && city !== 'All') where.city = city;
   
-  if (websiteStatus === 'NoWebsite') {
+  if (dataFilter === 'NoWebsite') {
     if (!where.AND) where.AND = [];
     where.AND.push({
-      OR: [
-        { website: null },
-        { website: '' }
-      ]
+      OR: [{ website: null }, { website: '' }]
     });
-  } else if (websiteStatus === 'HasWebsite') {
+  } else if (dataFilter === 'HasWebsite') {
     if (!where.AND) where.AND = [];
     where.AND.push({
       website: { not: null },
       NOT: { website: '' }
     });
+  } else if (dataFilter === 'MissingEmail') {
+    if (!where.AND) where.AND = [];
+    where.AND.push({ OR: [{ email: null }, { email: '' }] });
+    where.AND.push({ OR: [{ scrapedEmail: null }, { scrapedEmail: '' }] });
+  } else if (dataFilter === 'MissingEmail2') {
+    if (!where.AND) where.AND = [];
+    where.AND.push({ OR: [{ email2: null }, { email2: '' }] });
+  } else if (dataFilter === 'MissingPhone') {
+    if (!where.AND) where.AND = [];
+    where.AND.push({ OR: [{ phone: null }, { phone: '' }] });
+    where.AND.push({ OR: [{ scrapedPhone: null }, { scrapedPhone: '' }] });
   }
   
   if (sellsAlgoTrading === 'Yes') {
@@ -321,6 +318,14 @@ export const getLeads = asyncHandler(async (req: Request, res: Response) => {
     });
   }
   
+  if (campaignStatus && campaignStatus !== 'All') {
+    if (campaignStatus === 'PENDING' || campaignStatus === 'QUEUED') {
+      where.messageSends = { some: { status: 'QUEUED' } };
+    } else {
+      where.messageSends = { some: { status: campaignStatus } };
+    }
+  }
+  
   if (search) {
     where.OR = [
       { name: { contains: search, mode: 'insensitive' } },
@@ -348,7 +353,12 @@ export const getLeads = asyncHandler(async (req: Request, res: Response) => {
       skip,
       take: limit,
       include: {
-        user: { select: { id: true, name: true } }
+        user: { select: { id: true, name: true } },
+        messageSends: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { status: true, channel: true, createdAt: true }
+        }
       }
     }),
     prisma.lead.count({ where })
@@ -667,9 +677,55 @@ export const uploadChunk = asyncHandler(async (req: Request, res: Response) => {
     fs.renameSync(tempFilePath, finalFilePath);
     res.status(200).json({ message: 'File upload complete', filename });
   } else {
-    res.status(200).json({ message: 'Chunk received' });
+    res.status(200).json({ message: 'Chunk uploaded successfully' });
   }
 });
+
+export const checkExistingRegNos = asyncHandler(async (req: Request, res: Response) => {
+  const { regNos } = req.body;
+  if (!Array.isArray(regNos) || regNos.length === 0) {
+    return res.status(200).json({ existing: [] });
+  }
+
+  // Filter out any empty/undefined ones
+  const validRegNos = regNos.filter(r => typeof r === 'string' && r.trim() !== '');
+
+  if (validRegNos.length === 0) {
+    return res.status(200).json({ existing: [] });
+  }
+
+  const existingLeads = await prisma.lead.findMany({
+    where: {
+      registrationNo: { in: validRegNos }
+    },
+    select: {
+      registrationNo: true
+    }
+  });
+
+  const existing = existingLeads
+    .map(l => l.registrationNo)
+    .filter(Boolean) as string[];
+
+  return res.status(200).json({ existing });
+});
+
+const inferLeadTypeFromRegNo = (regNo?: string, fallbackType?: string): string => {
+  if (!regNo) return fallbackType || 'Manual';
+  const upper = regNo.trim().toUpperCase();
+  if (upper.startsWith('INH')) return 'Research Analyst (RA)';
+  if (upper.startsWith('INA')) return 'Investment Adviser (IA)';
+  if (upper.startsWith('INP')) return 'Portfolio Manager';
+  if (upper.startsWith('INZ') || upper.startsWith('INB')) return 'Stock Broker';
+  if (upper.startsWith('INR')) return 'Registrar & Transfer Agent';
+  if (upper.startsWith('INM')) return 'Merchant Banker';
+  if (upper.startsWith('IN/REIT') || upper.startsWith('IN/SMREIT')) return 'REIT';
+  if (upper.startsWith('IN/VCF')) return 'Venture Capital Fund';
+  if (upper.startsWith('IN/KRA')) return 'KYC Registration Agency';
+  if (upper.startsWith('IN/ERP')) return 'ESG Rating Provider';
+  if (upper.startsWith('IN/VM')) return 'Vault Manager';
+  return fallbackType || 'SEBI Intermediary';
+};
 
 export const processFile = asyncHandler(async (req: Request, res: Response) => {
   const { filename, entityType, mappings } = req.body;
@@ -688,16 +744,40 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
   let importedCount = 0;
   let batch: any[] = [];
   const BATCH_SIZE = 5000;
+  const seenRegNos = new Set<string>(); // dedup within this import session
 
   const insertBatch = async () => {
-    if (batch.length > 0) {
+    if (batch.length === 0) return;
+
+    // Collect registrationNos in this batch that are not null/undefined
+    const regNosInBatch = batch
+      .map(r => r.registrationNo)
+      .filter((r): r is string => !!r);
+
+    // Find which ones already exist in the DB
+    let alreadyInDb = new Set<string>();
+    if (regNosInBatch.length > 0) {
+      const existing = await prisma.lead.findMany({
+        where: { registrationNo: { in: regNosInBatch } },
+        select: { registrationNo: true },
+      });
+      existing.forEach(r => { if (r.registrationNo) alreadyInDb.add(r.registrationNo); });
+    }
+
+    // Keep only rows that are truly new
+    const newRows = batch.filter(r => {
+      if (!r.registrationNo) return true; // no regNo → always insert
+      return !alreadyInDb.has(r.registrationNo);
+    });
+
+    if (newRows.length > 0) {
       const result = await prisma.lead.createMany({
-        data: batch,
-        skipDuplicates: true
+        data: newRows,
+        skipDuplicates: true,
       });
       importedCount += result.count;
-      batch = [];
     }
+    batch = [];
   };
 
   try {
@@ -732,6 +812,11 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
         
         const name = getVal(mappings.nameCol);
         if (!name || name === 'Unknown Entity' || name === '') continue; // Skip empty rows
+
+        const regNo = getVal(mappings.regNoCol);
+        if (mappings.regNoCol !== undefined && !regNo) continue; // Skip rows without Registration No.
+        if (regNo && seenRegNos.has(regNo)) continue; // Skip intra-file duplicates
+        if (regNo) seenRegNos.add(regNo);
         
         batch.push({
           name,
@@ -748,7 +833,7 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
           exchangeName: getVal(mappings.exchangeNameCol),
           tradeName: getVal(mappings.tradeNameCol),
           source: 'IMPORT',
-          type: entityType || 'Manual',
+          type: inferLeadTypeFromRegNo(regNo, entityType),
           salesStage: 'New',
           verificationStatus: 'Imported',
           engagementStatus: 'Not Engaged',
@@ -799,7 +884,12 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
             
             const name = getVal(mappings.nameCol);
             if (!name || name === 'Unknown Entity' || name === '') continue; // Skip empty rows
-            
+
+            const regNo = getVal(mappings.regNoCol);
+            if (mappings.regNoCol !== undefined && !regNo) continue; // Skip rows without Registration No.
+        if (regNo && seenRegNos.has(regNo)) continue; // Skip intra-file duplicates
+            if (regNo) seenRegNos.add(regNo);
+
             batch.push({
               name,
               registrationNo: getVal(mappings.regNoCol),
@@ -815,7 +905,7 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
               exchangeName: getVal(mappings.exchangeNameCol),
               tradeName: getVal(mappings.tradeNameCol),
               source: 'IMPORT',
-              type: entityType || 'Manual',
+              type: inferLeadTypeFromRegNo(regNo, entityType),
               salesStage: 'New',
               verificationStatus: 'Imported',
               engagementStatus: 'Not Engaged',
@@ -857,17 +947,21 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
 
 // --- RE-SCRAPE BOUNCED LEADS CONTROLLER ---
 export const rescrapeBouncedLeads = asyncHandler(async (req: Request, res: Response) => {
-  const { leadIds } = req.body;
+  const { leadIds, type = 'bounced' } = req.body;
 
   const whereClause: any = {};
 
   if (Array.isArray(leadIds) && leadIds.length > 0) {
     whereClause.id = { in: leadIds.map(Number) };
   } else {
-    whereClause.OR = [
-      { engagementStatus: 'Bounced' },
-      { messageSends: { some: { status: 'BOUNCED' } } }
-    ];
+    if (type === 'failed') {
+      whereClause.messageSends = { some: { status: 'FAILED' } };
+    } else {
+      whereClause.OR = [
+        { engagementStatus: 'Bounced' },
+        { messageSends: { some: { status: 'BOUNCED' } } }
+      ];
+    }
   }
 
   const bouncedLeads = await prisma.lead.findMany({
@@ -1052,3 +1146,364 @@ export const rescrapeBouncedLeads = asyncHandler(async (req: Request, res: Respo
     updatedLeads
   });
 });
+
+// --- SCRAPE INDIVIDUAL LEAD CONTACT INFO (mode-aware: email | phone | both) ---
+export const scrapeLeadContactInfo = asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const leadId = parseInt(id as string);
+  // mode: 'email' | 'phone' | 'both'  (default = 'both' for backward compat)
+  const mode = ((req.body?.mode || req.query?.mode) as string) || 'both';
+
+  const lead = await prisma.lead.findUnique({ where: { id: leadId } });
+  if (!lead) return res.status(404).json({ message: 'Lead not found' });
+
+  const updateData: any = {};
+  let website = (lead.website || '').trim();
+  let websiteDiscovered = false;
+
+  // ── 1. Discover website if missing ──────────────────────────────────────────
+  if (!website) {
+    const discovered = await findWebsiteFromSearch(lead.name, lead.registrationNo);
+    if (discovered) {
+      website = discovered;
+      websiteDiscovered = true;
+      updateData.website = discovered;
+      updateData.hasOwnWebsite = true;
+    }
+  }
+
+  if (!website) {
+    return res.status(400).json({
+      message: 'No website on this lead, and website search did not find one. Add a website and try again.',
+      data: lead, emailFound: null, phoneFound: null, websiteFound: null,
+    });
+  }
+
+  // ── 2. Fetch all pages ───────────────────────────────────────────────────────
+  const { fetchPageContent, extractEmails, extractPhones } = await import('../services/leadScrape.service');
+  const CONTACT_PATHS = ['/', '/contact', '/contact-us', '/contactus', '/about', '/about-us'];
+
+  const normalizeUrl = (raw: string) => (/^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`);
+  const base = normalizeUrl(website);
+  let origin = base;
+  try { origin = new URL(base).origin; } catch { /* keep base */ }
+
+  const pages = [...new Set(CONTACT_PATHS.map(p => p === '/' ? base : `${origin}${p}`))];
+  const htmlChunks = await Promise.all(pages.map(u => fetchPageContent(u, 8000)));
+  const html = htmlChunks.filter(Boolean).join('\n');
+
+  if (!html && !websiteDiscovered) {
+    return res.status(500).json({
+      message: 'Failed to fetch website content or website is unreachable.',
+      data: lead, emailFound: null, phoneFound: null, websiteFound: null,
+    });
+  }
+
+  // ── 3. Build sets of already-known values so we can SKIP them ────────────────
+  const knownEmails = new Set(
+    [lead.email, lead.email2, lead.scrapedEmail].filter(Boolean).map(e => e!.trim().toLowerCase())
+  );
+  const knownPhones = new Set(
+    [lead.phone, lead.phone2, lead.scrapedPhone].filter(Boolean).map(p => p!.replace(/[\s\-]/g, ''))
+  );
+
+  // ── 4. Extract candidates ────────────────────────────────────────────────────
+  const allEmails = extractEmails(html, origin);   // already sorted: domain-match first
+  const allPhones = extractPhones(html);
+
+  // Pick first one NOT already known
+  const newEmail = allEmails.find(e => !knownEmails.has(e)) || null;
+  const newPhone = allPhones.find(p => !knownPhones.has(p.replace(/[\s\-]/g, ''))) || null;
+
+  // ── 5. Apply changes based on mode ──────────────────────────────────────────
+  let emailResult: string | null = null;
+  let phoneResult: string | null = null;
+  let wasBounced = lead.engagementStatus === 'Bounced';
+
+  if (mode === 'email' || mode === 'both') {
+    if (newEmail) {
+      emailResult = newEmail;
+      updateData.scrapedEmail = newEmail;
+      
+      if (lead.email) {
+        // Shift existing email to email2
+        updateData.email2 = lead.email;
+      }
+      // Always make the new email primary so next campaign uses it
+      updateData.email = newEmail;
+      updateData.isEnriched = true;
+
+      // Clear bounce status if it was bounced, because we have a new email now
+      if (wasBounced) {
+        updateData.engagementStatus = 'New';
+      }
+    }
+  }
+
+  if (mode === 'phone' || mode === 'both') {
+    if (newPhone) {
+      phoneResult = newPhone;
+      updateData.scrapedPhone = newPhone;
+      
+      if (lead.phone) {
+        // Shift existing phone to phone2
+        updateData.phone2 = lead.phone;
+      }
+      // Always make the new phone primary
+      updateData.phone = newPhone;
+      updateData.isEnriched = true;
+    }
+  }
+
+  // ── 6. Save & log ─────────────────────────────────────────────────────────────
+  const foundAnything = Object.keys(updateData).length > 0;
+  const updatedLead = foundAnything
+    ? await prisma.lead.update({ where: { id: leadId }, data: updateData })
+    : lead;
+
+  // Clear historical BOUNCED messages so the lead completely leaves the "Bounced" tab
+  if (emailResult) {
+    await prisma.messageSend.updateMany({
+      where: { leadId, status: 'BOUNCED' },
+      data: { status: 'RESOLVED_BOUNCE' }
+    });
+  }
+
+  const parts = [
+    websiteDiscovered ? `Website: ${website}.` : '',
+    emailResult ? `Email: ${emailResult}.` : '',
+    phoneResult ? `Phone: ${phoneResult}.` : '',
+  ].filter(Boolean);
+
+  await prisma.activityLog.create({
+    data: {
+      userId: req.user?.id || 1,
+      action: 'SCRAPED_CONTACT_INFO',
+      details: `Scraped Lead #${lead.id} [mode=${mode}]. ${parts.join(' ') || 'No new contact info found (all already saved or none found).'}`,
+    },
+  });
+
+  // Build a human-friendly message about what was skipped
+  let message: string;
+  if (parts.length) {
+    message = `✅ Scraping successful. ${parts.join(' ')}`;
+  } else if (mode === 'email' && allEmails.length > 0) {
+    message = `No NEW email found — all ${allEmails.length} scraped email(s) already saved (${allEmails.slice(0, 2).join(', ')}).`;
+  } else if (mode === 'phone' && allPhones.length > 0) {
+    message = `No NEW phone found — all ${allPhones.length} scraped phone(s) already saved.`;
+  } else {
+    message = 'Scraped website but no new contact info was found.';
+  }
+
+  return res.status(200).json({
+    message,
+    data: updatedLead,
+    emailFound: emailResult,
+    phoneFound: phoneResult,
+    websiteFound: websiteDiscovered ? website : null,
+    // Extra info for frontend
+    allEmailsFound: allEmails,
+    allPhonesFound: allPhones,
+    skippedEmails: allEmails.filter(e => knownEmails.has(e)),
+    skippedPhones: allPhones.filter(p => knownPhones.has(p.replace(/[\s\-]/g, ''))),
+  });
+});
+
+// --- LEAD MANAGEMENT STATS ---
+export const getLeadManagementStats = asyncHandler(async (req: Request, res: Response) => {
+  const page = parseInt(req.query.page as string) || 1;
+  const limit = parseInt(req.query.limit as string) || 50;
+  const tab = (req.query.tab as string) || 'all'; // 'all' | 'bounced' | 'failed'
+  const search = (req.query.search as string) || '';
+  const salesStage = (req.query.salesStage as string) || 'All';
+  const state = (req.query.state as string) || 'All';
+  const bounceReason = req.query.bounceReason as string | undefined;
+  const skip = (page - 1) * limit;
+
+  // --- Aggregated counts ---
+  const [totalLeads, bouncedLeads, failedLeads, noWebsiteLeads] = await Promise.all([
+    prisma.lead.count(),
+    prisma.lead.count({
+      where: {
+        OR: [
+          { engagementStatus: 'Bounced' },
+          { messageSends: { some: { status: 'BOUNCED' } } }
+        ]
+      }
+    }),
+    prisma.lead.count({
+      where: { messageSends: { some: { status: 'FAILED' } } }
+    }),
+    prisma.lead.count({
+      where: { OR: [{ website: null }, { website: '' }] }
+    })
+  ]);
+
+  // --- Tab-specific lead list ---
+  let andClauses: any[] = [];
+
+  if (search) {
+    andClauses.push({
+      OR: [
+        { name: { contains: search, mode: 'insensitive' } },
+        { email: { contains: search, mode: 'insensitive' } },
+        { phone: { contains: search, mode: 'insensitive' } },
+        { city: { contains: search, mode: 'insensitive' } },
+      ]
+    });
+  }
+
+  if (salesStage && salesStage !== 'All') {
+    andClauses.push({ salesStage });
+  }
+
+  if (state && state !== 'All') {
+    andClauses.push({ state });
+  }
+
+  if (tab === 'bounced') {
+    if (bounceReason && bounceReason !== 'All') {
+      andClauses.push({
+        messageSends: { some: { status: 'BOUNCED', failureReason: bounceReason } }
+      });
+    } else {
+      andClauses.push({
+        OR: [
+          { engagementStatus: 'Bounced' },
+          { messageSends: { some: { status: 'BOUNCED' } } }
+        ]
+      });
+    }
+  } else if (tab === 'failed') {
+    if (bounceReason && bounceReason !== 'All') {
+      andClauses.push({
+        messageSends: { some: { status: 'FAILED', failureReason: bounceReason } }
+      });
+    } else {
+      andClauses.push({
+        messageSends: { some: { status: 'FAILED' } }
+      });
+    }
+  } else if (tab === 'nowebsite') {
+    andClauses.push({
+      OR: [{ website: null }, { website: '' }]
+    });
+  }
+
+  const whereClause = andClauses.length > 0 ? { AND: andClauses } : {};
+
+  const [leads, total] = await Promise.all([
+    prisma.lead.findMany({
+      where: whereClause,
+      orderBy: { updatedAt: 'desc' },
+      skip,
+      take: limit,
+      include: {
+        user: { select: { id: true, name: true } },
+        messageSends: {
+          where: tab === 'bounced'
+            ? { status: 'BOUNCED' }
+            : tab === 'failed'
+              ? { status: 'FAILED' }
+              : {},
+          orderBy: { createdAt: 'desc' },
+          take: 5,
+          select: {
+            id: true,
+            status: true,
+            channel: true,
+            failureReason: true,
+            bouncedAt: true,
+            failedAt: true,
+            sentAt: true,
+            createdAt: true,
+          }
+        }
+      }
+    }),
+    prisma.lead.count({ where: whereClause })
+  ]);
+
+  res.status(200).json({
+    message: 'Lead management stats fetched successfully',
+    stats: { totalLeads, bouncedLeads, failedLeads, noWebsiteLeads },
+    data: leads,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit)
+    }
+  });
+});
+
+
+export const bulkFindWebsites = asyncHandler(async (req: Request, res: Response) => {
+  const { leadIds, filters } = req.body;
+  const hasIds = Array.isArray(leadIds) && leadIds.length > 0;
+
+  const unscrapedCondition = {
+    AND: [
+      { OR: [{ scrapedEmail: null }, { scrapedEmail: '' }] },
+      { OR: [{ scrapedPhone: null }, { scrapedPhone: '' }] },
+    ],
+  };
+
+  const filterWhere: any = { ...unscrapedCondition };
+  if (hasIds) {
+    filterWhere.id = { in: leadIds };
+  } else if (filters) {
+    if (filters.state) filterWhere.state = filters.state;
+    if (filters.city) filterWhere.city = filters.city;
+    if (filters.type) filterWhere.type = filters.type;
+    if (filters.status) filterWhere.salesStage = filters.status;
+    if (filters.search) {
+      filterWhere.AND.push({
+        OR: [
+          { name: { contains: filters.search, mode: 'insensitive' } },
+          { email: { contains: filters.search, mode: 'insensitive' } },
+          { registrationNo: { contains: filters.search, mode: 'insensitive' } },
+        ],
+      });
+    }
+  }
+
+  const leads = await prisma.lead.findMany({
+    where: filterWhere,
+    take: hasIds ? undefined : 500,
+  });
+
+  let foundCount = 0;
+  const CONCURRENCY = 20;
+  for (let i = 0; i < leads.length; i += CONCURRENCY) {
+    const chunk = leads.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (lead) => {
+        try {
+          const site = lead.website || (await findWebsiteFromSearch(lead.name, lead.registrationNo));
+          if (site) {
+            const contact = await scrapeWebsiteContactInfo(site);
+            await prisma.lead.update({
+              where: { id: lead.id },
+              data: {
+                website: site,
+                hasOwnWebsite: true,
+                ...(contact.emailFound ? { scrapedEmail: contact.emailFound, email2: contact.emailFound } : {}),
+                ...(contact.phoneFound ? { scrapedPhone: contact.phoneFound, phone2: contact.phoneFound } : {}),
+              },
+            });
+            foundCount++;
+          }
+        } catch (error: any) {
+          console.error(`Failed to scrape for ${lead.id}`, error);
+        }
+      })
+    );
+  }
+
+  res.status(200).json({
+    message: `Scraped ${foundCount} out of ${leads.length} unscraped leads.`,
+    foundCount,
+  });
+});
+

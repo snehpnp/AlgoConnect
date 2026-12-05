@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   getTemplateById,
@@ -47,7 +47,7 @@ const EMPTY_FORM: TemplateFormData = {
   name: '',
   subject: '',
   type: 'EMAIL',
-  status: 'PENDING',
+  status: 'APPROVED',
   content: '',
   designJson: null,
   isShared: false,
@@ -61,6 +61,50 @@ export const TemplateEditor = () => {
   const [saving, setSaving] = useState(false);
   const [showHtml, setShowHtml] = useState(false);
   const [isPreviewingHtml, setIsPreviewingHtml] = useState(false);
+  
+  const quillRef = useRef<ReactQuill>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const insertVariable = (variable: string) => {
+    if (formData.type === 'EMAIL' && !showHtml) {
+      if (quillRef.current) {
+        const editor = quillRef.current.getEditor();
+        const cursorPosition = editor.getSelection()?.index || editor.getLength();
+        editor.insertText(cursorPosition, variable);
+        editor.setSelection(cursorPosition + variable.length, 0);
+      }
+    } else {
+      const el = textareaRef.current;
+      if (el) {
+        const start = el.selectionStart;
+        const end = el.selectionEnd;
+        const newText = formData.content.substring(0, start) + variable + formData.content.substring(end);
+        setFormData(prev => ({ ...prev, content: newText }));
+        setTimeout(() => {
+          el.selectionStart = el.selectionEnd = start + variable.length;
+          el.focus();
+        }, 0);
+      } else {
+        setFormData(prev => ({ ...prev, content: prev.content + ' ' + variable }));
+      }
+    }
+  };
+
+  const VariablesBar = () => (
+    <div className="flex gap-2 p-3 items-center overflow-x-auto custom-scrollbar flex-shrink-0 bg-slate-50 border-b border-slate-200">
+      <span className="text-[11px] font-bold text-slate-400 mr-1 uppercase tracking-wider">Variables:</span>
+      {['{{name}}', '{{contact_person}}', '{{company}}', '{{email}}', '{{phone}}', '{{city}}'].map(v => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => insertVariable(v)}
+          className="text-[11px] font-mono bg-white text-indigo-600 px-2.5 py-1 rounded-md border border-indigo-100 hover:bg-indigo-50 hover:border-indigo-200 transition-colors whitespace-nowrap shadow-sm"
+        >
+          {v}
+        </button>
+      ))}
+    </div>
+  );
 
   const generateGmailPreview = (content: string, subject: string) => {
     return `
@@ -127,6 +171,12 @@ export const TemplateEditor = () => {
           designJson: res.data.designJson || null,
           isShared: res.data.isShared || false,
         });
+
+        const contentStr = res.data.content || '';
+        const lowerContent = contentStr.toLowerCase();
+        if (res.data.type === 'EMAIL' && (lowerContent.includes('<html') || lowerContent.includes('<!doctype') || lowerContent.includes('<body') || lowerContent.includes('<style'))) {
+          setShowHtml(true);
+        }
       }
     } catch (error) {
       console.error('Failed to fetch template', error);
@@ -494,7 +544,7 @@ export const TemplateEditor = () => {
           <div className={`${CARD} flex flex-1 flex-col overflow-hidden`}>
             {formData.type === 'EMAIL' ? (
               showHtml ? (
-                <div className="flex h-full flex-1 flex-col">
+                <div className="flex h-full flex-1 flex-col overflow-y-auto custom-scrollbar">
                   <div className="flex flex-shrink-0 justify-end gap-1.5 border-b border-slate-200 bg-slate-50 p-2">
                     <button
                       type="button"
@@ -521,7 +571,7 @@ export const TemplateEditor = () => {
                   </div>
 
                   {isPreviewingHtml ? (
-                    <div className="relative w-full flex-1 bg-[#f6f8fc]">
+                    <div className="relative w-full flex-1 bg-[#f6f8fc] min-h-[300px]">
                       <iframe
                         title="HTML preview"
                         srcDoc={generateGmailPreview(formData.content, formData.subject)}
@@ -530,17 +580,21 @@ export const TemplateEditor = () => {
                       />
                     </div>
                   ) : (
-                    <textarea
-                      required
-                      value={formData.content}
-                      onChange={(e) => setFormData({ ...formData, content: e.target.value })}
-                      className="custom-scrollbar w-full flex-1 resize-none bg-slate-900 p-4 font-mono text-sm text-slate-100 outline-none"
-                      placeholder="<h1>Hello {{name}}</h1>"
-                      spellCheck={false}
-                    />
+                    <div className="flex flex-col flex-1 h-full min-h-[300px]">
+                      <VariablesBar />
+                      <textarea
+                        required
+                        ref={textareaRef}
+                        value={formData.content}
+                        onChange={(e) => setFormData({ ...formData, content: e.target.value })}
+                        className="custom-scrollbar w-full flex-1 resize-none bg-slate-900 p-4 font-mono text-sm text-slate-100 outline-none"
+                        placeholder="<h1>Hello {{name}}</h1>"
+                        spellCheck={false}
+                      />
+                    </div>
                   )}
                   {/* Attachments Section for EMAIL */}
-                  <div className="border-t border-slate-200 p-4 bg-white mt-auto">
+                  <div className="flex-shrink-0 border-t border-slate-200 p-4 bg-white mt-auto">
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-[13px] font-semibold text-slate-700 flex items-center gap-1.5">
                         <Paperclip className="w-4 h-4" />
@@ -585,9 +639,11 @@ export const TemplateEditor = () => {
                   </div>
                 </div>
               ) : (
-                <div className="flex h-full w-full flex-1 flex-col">
+                <div className="flex h-full w-full flex-1 flex-col overflow-y-auto custom-scrollbar">
+                  <VariablesBar />
                   <div className="flex-1 p-4 pb-0 flex flex-col">
                     <ReactQuill 
+                      ref={quillRef}
                       theme="snow" 
                       value={formData.content} 
                       onChange={(val) => setFormData({ ...formData, content: val })} 
@@ -596,7 +652,7 @@ export const TemplateEditor = () => {
                     />
                   </div>
                   {/* Attachments Section for EMAIL */}
-                  <div className="border-t border-slate-100 p-4 bg-slate-50 mt-4">
+                  <div className="flex-shrink-0 border-t border-slate-100 p-4 bg-slate-50 mt-4">
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-[13px] font-semibold text-slate-700 flex items-center gap-1.5">
                         <Paperclip className="w-4 h-4" />
@@ -642,17 +698,21 @@ export const TemplateEditor = () => {
                 </div>
               )
             ) : (
-              <div className="flex flex-1 flex-col p-4">
-                <textarea
-                  required
-                  value={formData.content}
-                  onChange={(e) => setFormData({ ...formData, content: e.target.value })}
-                  className="w-full flex-1 resize-none rounded-lg border border-slate-200 p-4 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
-                  placeholder="Hello {{name}}, welcome to our platform!"
-                />
-                <p className="mt-2 text-xs text-slate-500">
-                  Use variables like {'{{name}}'} to personalize the message.
-                </p>
+              <div className="flex flex-1 flex-col">
+                <VariablesBar />
+                <div className="p-4 flex-1 flex flex-col">
+                  <textarea
+                    required
+                    ref={textareaRef}
+                    value={formData.content}
+                    onChange={(e) => setFormData({ ...formData, content: e.target.value })}
+                    className="w-full flex-1 resize-none rounded-lg border border-slate-200 p-4 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+                    placeholder="Hello {{name}}, welcome to our platform!"
+                  />
+                  <p className="mt-2 text-xs text-slate-500">
+                    Use variables like {'{{name}}'} to personalize the message.
+                  </p>
+                </div>
               </div>
             )}
           </div>

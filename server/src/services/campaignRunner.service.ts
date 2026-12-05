@@ -17,6 +17,8 @@ export const getEngineState = () => {
   return isEngineRunning;
 };
 
+let isProcessingCampaigns = false;
+
 export const startCampaignRunner = () => {
   // Run IMAP checker every 1 minute
   cron.schedule('*/1 * * * *', async () => {
@@ -26,9 +28,10 @@ export const startCampaignRunner = () => {
 
   // Run campaign processor every 5 minutes
   cron.schedule('*/5 * * * *', async () => {
-    if (!isEngineRunning) {
+    if (!isEngineRunning || isProcessingCampaigns) {
       return;
     }
+    isProcessingCampaigns = true;
 
     try {
 
@@ -38,13 +41,19 @@ export const startCampaignRunner = () => {
           leads: true,
           emailTemplate: true,
           whatsappTemplate: true,
-          smsTemplate: true
+          smsTemplate: true,
+          runs: {
+            orderBy: { createdAt: 'desc' },
+            take: 1
+          }
         }
       });
 
       if (activeCampaigns.length === 0) {
         return;
       }
+
+      const integrationSettings = await prisma.integrationSetting.findMany();
 
 
       for (const campaign of activeCampaigns) {
@@ -74,16 +83,23 @@ export const startCampaignRunner = () => {
 
           // Check each channel
           for (const channel of channels) {
+            // If the integration for this channel is disabled, skip processing it (leave it QUEUED/PENDING)
+            const setting = integrationSettings.find(s => s.type === channel);
+            if (setting && !setting.isActive) {
+              continue;
+            }
+
             // Check if already sent in this campaign
             const existingSend = await prisma.messageSend.findFirst({
               where: {
-                campaignId: campaign.id,
+                campaignId: campaign.id, campaignRunId: campaign.runs?.[0]?.id || undefined,
                 leadId: lead.id,
                 channel: channel,
-              }
+              },
+              orderBy: { createdAt: 'desc' }
             });
 
-            if (existingSend && existingSend.status !== 'PENDING') {
+            if (existingSend && existingSend.status !== 'PENDING' && existingSend.status !== 'QUEUED') {
               continue; // Already processed this channel for this lead
             }
 
@@ -96,12 +112,13 @@ export const startCampaignRunner = () => {
               // Log that it was skipped due to consent
               const msg = await prisma.messageSend.create({
                 data: {
-                  campaignId: campaign.id,
+                  campaignId: campaign.id, campaignRunId: campaign.runs?.[0]?.id || undefined,
                   leadId: lead.id,
                   channel: channel,
                   subject: 'Skipped - Opt Out',
                   status: 'FAILED',
-                  providerMessageId: `skip-optout-${Date.now()}`
+                  providerMessageId: `skip-optout-${Date.now()}`,
+                  failureReason: 'Skipped - Opt Out'
                 }
               });
               await prisma.engagementEvent.create({
@@ -127,7 +144,10 @@ export const startCampaignRunner = () => {
                 if (existingSend) {
                   await prisma.messageSend.update({
                     where: { id: existingSend.id },
-                    data: { status: 'BOUNCED' }
+                    data: { 
+                      status: 'BOUNCED',
+                      failureReason: 'Hard Bounce - Invalid or Empty Email'
+                    }
                   });
                   await prisma.engagementEvent.create({
                     data: {
@@ -139,12 +159,13 @@ export const startCampaignRunner = () => {
                 } else {
                   const msg = await prisma.messageSend.create({
                     data: {
-                      campaignId: campaign.id,
+                      campaignId: campaign.id, campaignRunId: campaign.runs?.[0]?.id || undefined,
                       leadId: lead.id,
                       channel: channel,
                       subject: 'Bounced - Invalid or Empty Email',
                       status: 'BOUNCED',
-                      providerMessageId: `bounce-invalid-${Date.now()}`
+                      providerMessageId: `bounce-invalid-${Date.now()}`,
+                      failureReason: 'Hard Bounce - Invalid or Empty Email'
                     }
                   });
                   await prisma.engagementEvent.create({
@@ -169,12 +190,13 @@ export const startCampaignRunner = () => {
               // Missing template or contact info
               const msg = await prisma.messageSend.create({
                 data: {
-                  campaignId: campaign.id,
+                  campaignId: campaign.id, campaignRunId: campaign.runs?.[0]?.id || undefined,
                   leadId: lead.id,
                   channel: channel,
                   subject: 'Skipped - Missing Info',
                   status: 'FAILED',
-                  providerMessageId: `skip-missing-${Date.now()}`
+                  providerMessageId: `skip-missing-${Date.now()}`,
+                  failureReason: 'Skipped - Missing Info'
                 }
               });
               await prisma.engagementEvent.create({
@@ -210,8 +232,8 @@ export const startCampaignRunner = () => {
 
             // Dispatch
             try {
-              await messagingGateway.sendMessage({
-                campaignId: campaign.id,
+              const sendResult = await messagingGateway.sendMessage({
+                campaignId: campaign.id, campaignRunId: campaign.runs?.[0]?.id || undefined,
                 leadId: lead.id,
                 templateId: template.id,
                 channel: channel as any,
@@ -222,25 +244,51 @@ export const startCampaignRunner = () => {
                 attachments,
                 messageSendId: existingSend?.id
               });
-            } catch (error: any) {
-              if (error.statusCode === 429 || (error.message && error.message.toLowerCase().includes('limit'))) {
-                console.log(`[CampaignRunner] Limit reached for ${channel}. Aborting campaign batch.`);
+
+              if (sendResult && sendResult.limitReached) {
+               
                 limitReached = true;
                 break; // Break the channel loop, outer loop will also break due to limitReached
               }
+            } catch (error: any) {
+              console.error(`[CampaignRunner] Unexpected error sending ${channel}:`, error);
             }
 
               processedCount++;
 
-              // Pacing: add a 1.5s delay between consecutive email dispatches to prevent SMTP rate-limit / spam flags
+              // Pacing: add a 30s delay between consecutive email dispatches to prevent SMTP rate-limit / spam flags
               if (channel === 'EMAIL') {
-                await new Promise(r => setTimeout(r, 1500));
+                await new Promise(r => setTimeout(r, 30000));
               }
             }
           }
+
+        // Check for completion
+        const pendingCount = await prisma.messageSend.count({
+          where: {
+            campaignId: campaign.id, campaignRunId: campaign.runs?.[0]?.id || undefined,
+            status: { in: ['PENDING', 'QUEUED'] }
+          }
+        });
+
+        if (pendingCount === 0) {
+          await prisma.campaign.update({
+            where: { id: campaign.id },
+            data: { status: 'COMPLETED' }
+          });
+          
+            await prisma.campaignRun.updateMany({
+            where: { campaignId: campaign.id, status: 'PENDING' },
+            data: { status: 'COMPLETED' }
+          });
+         
         }
+      }
+
     } catch (error) {
       console.error('[CampaignRunner] Error running campaign job:', error);
+    } finally {
+      isProcessingCampaigns = false;
     }
   });
 

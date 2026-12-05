@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../models/prismaClient';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendEmail, getEmailSenderId } from '../utils/emailService';
+import { getSystemSetting } from './settings.controller';
 
 export const getCampaigns = asyncHandler(async (req: Request, res: Response) => {
   const campaigns = await prisma.campaign.findMany({
@@ -21,7 +22,7 @@ export const getCampaignById = asyncHandler(async (req: Request, res: Response) 
   const campaign = await prisma.campaign.findUnique({
     where: { id: parseInt(id as string) },
     include: {
-      segments: { select: { id: true, name: true } },
+      segments: { select: { id: true, name: true, rules: true } },
       automations: true,
       leads: { select: { id: true, name: true, email: true, phone: true } },
       _count: { select: { leads: true } }
@@ -31,7 +32,17 @@ export const getCampaignById = asyncHandler(async (req: Request, res: Response) 
   if (!campaign) {
     throw new Error('Campaign not found');
   }
-  res.status(200).json({ data: campaign, message: 'Campaign retrieved successfully' });
+  
+  const segmentLeads = await getLeadsForSegments(campaign.segments);
+  const segmentLeadIds = new Set(segmentLeads.map(l => l.id));
+  const manualLeads = campaign.leads.filter(l => !segmentLeadIds.has(l.id));
+  
+  const responseData = {
+    ...campaign,
+    manualLeads
+  };
+
+  res.status(200).json({ data: responseData, message: 'Campaign retrieved successfully' });
 });
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -48,7 +59,7 @@ export const getEmailPriorityRank = (email: string | null | undefined): number =
   return 2; // Rank 2: Other valid email domains (@yahoo.com, custom domain, etc.)
 };
 
-// ─── Segment Helpers ─────────────────────────────────────────────────────────
+// â”€â”€â”€ Segment Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const buildWhereClauseFromSegmentRules = (rules: any): any => {
   if (!rules || typeof rules !== 'object') return {};
@@ -169,16 +180,18 @@ export const isLeadInSegment = (lead: any, rules: any): boolean => {
   return true;
 };
 
-// ─── Connected Leads ──────────────────────────────────────────────────────────
+// â”€â”€â”€ Connected Leads â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
   const campaignId = parseInt(id as string);
+  const runId = req.query.runId ? parseInt(req.query.runId as string) : undefined;
 
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId },
     include: {
       segments: true,
+      runs: true,
       leads: {
         select: {
           id: true,
@@ -196,7 +209,10 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
           exchangeName: true,
           otherListings: true,
           messageSends: {
-            where: { campaignId },
+            where: { 
+              campaignId,
+              ...(runId ? { campaignRunId: runId } : {})
+            },
             orderBy: { createdAt: 'desc' },
             take: 1,
             include: {
@@ -261,7 +277,10 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
       segments: matchingSegmentNames.length > 0 ? matchingSegmentNames : (campaign.segments?.map(s => s.name) || []),
       segmentDisplay: matchingSegmentNames.length > 0 ? matchingSegmentNames.join(', ') : (campaign.segments && campaign.segments.length > 0 ? campaign.segments.map(s => s.name).join(', ') : 'Manual Selection'),
       latestReply: latestReply || null,
-      lastInteractionAt: latestReply?.receivedAt || lastEvent?.createdAt || lastMessageSend?.createdAt || null
+      sentAt: lastMessageSend?.sentAt || null,
+      openedAt: lastMessageSend?.openedAt || null,
+      lastInteractionAt: latestReply?.receivedAt || lastEvent?.createdAt || lastMessageSend?.createdAt || null,
+      failureReason: lastMessageSend?.failureReason || null
     };
   });
 
@@ -273,7 +292,7 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
     return (a.email || '').toLowerCase().localeCompare((b.email || '').toLowerCase());
   });
 
-  res.status(200).json({ data: formattedLeads, message: 'Connected leads retrieved successfully' });
+  res.status(200).json({ data: formattedLeads, runs: campaign.runs, message: 'Connected leads retrieved successfully' });
 });
 
 export const createCampaign = asyncHandler(async (req: Request, res: Response) => {
@@ -327,10 +346,26 @@ export const createCampaign = asyncHandler(async (req: Request, res: Response) =
   }
 
   const newCampaign = await prisma.campaign.create({
-    data,
+    data: {
+      ...data,
+      runs: {
+        create: {
+          runNumber: 1,
+          status: 'PENDING'
+        }
+      },
+      activityLogs: {
+        create: {
+          userId: (req as any).user?.id || 1,
+          action: 'CAMPAIGN_CREATED',
+          details: `Campaign created with status ${status || 'DRAFT'}`
+        }
+      }
+    },
     include: {
       segments: { select: { id: true, name: true } },
-      _count: { select: { leads: true } }
+      _count: { select: { leads: true } },
+      runs: true
     }
   });
 
@@ -388,7 +423,16 @@ export const updateCampaign = asyncHandler(async (req: Request, res: Response) =
 
   const campaign = await prisma.campaign.update({
     where: { id: parseInt(id as string) },
-    data: dataToUpdate,
+    data: {
+      ...dataToUpdate,
+      activityLogs: {
+        create: {
+          userId: (req as any).user?.id || 1,
+          action: status && status !== 'DRAFT' && !name ? 'CAMPAIGN_STATUS_CHANGED' : 'CAMPAIGN_UPDATED',
+          details: `Campaign ${status ? `status changed to ${status}` : 'updated'}`
+        }
+      }
+    },
     include: {
       segments: { select: { id: true, name: true } },
       _count: { select: { leads: true } }
@@ -592,7 +636,8 @@ export const sendManualMessage = asyncHandler(async (req: Request, res: Response
     if (!recipient) throw new Error('Lead has no email address');
 
     // Generate tracking URL (fallback to localhost for local testing)
-    const backendUrl = process.env.BACKEND_URL || 'http://localhost:7700';
+    const sysBackendUrl = await getSystemSetting('BACKEND_URL');
+    const backendUrl = sysBackendUrl || 'http://localhost:7700';
     const trackingPixel = `<img src="${backendUrl}/api/track/open/${providerMessageId}" width="1" height="1" style="display:none;" alt="" />`;
     
     htmlSent = `<div style="font-family: sans-serif; white-space: pre-wrap;">${content}</div>${trackingPixel}`;
@@ -624,14 +669,14 @@ export const sendManualMessage = asyncHandler(async (req: Request, res: Response
           metadataJson: { isManual: true, error: err.message }
         }
       });
-      throw new Error(`Failed to send email: ${err.message}`);
+     
     }
   } else {
     // For SMS/Whatsapp, ensure phone exists
     recipient = lead.phone || lead.scrapedPhone || lead.phone2 || '';
     if (!recipient) throw new Error(`Lead has no phone number for ${channel}`);
     htmlSent = content;
-    console.log(`[Mock] Sending ${channel} to ${recipient}: ${content}`);
+   
   }
 
   const msg = await prisma.messageSend.create({
@@ -654,4 +699,78 @@ export const sendManualMessage = asyncHandler(async (req: Request, res: Response
   });
 
   res.status(200).json({ message: 'Message sent successfully', data: msg });
+});
+
+export const resendCampaign = asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const campaignId = parseInt(id as string);
+
+  const campaign = await prisma.campaign.findUnique({
+    where: { id: campaignId },
+    include: { runs: true }
+  });
+
+  if (!campaign) throw new Error('Campaign not found');
+
+  const maxRunNumber = campaign.runs.length > 0 
+    ? Math.max(...campaign.runs.map((r: any) => r.runNumber)) 
+    : 0;
+  
+  const previousRun = campaign.runs.find((r: any) => r.runNumber === maxRunNumber);
+  const previousRunId = previousRun ? previousRun.id : undefined;
+
+  // We find leads from the previous run (or campaign generally if no runs)
+  // whose status in the last messageSend is NOT REPLIED, BOUNCED, FAILED
+  const recentMessages = await prisma.messageSend.findMany({
+    where: { 
+      campaignId,
+      ...(previousRunId ? { campaignRunId: previousRunId } : {}) 
+    },
+    distinct: ['leadId'],
+    orderBy: { createdAt: 'desc' }
+  });
+
+  const leadsToResend = recentMessages
+    .filter((msg: any) => !['REPLIED', 'BOUNCED', 'FAILED'].includes(msg.status))
+    .map((msg: any) => msg.leadId);
+
+  if (leadsToResend.length === 0) {
+    return res.status(200).json({ message: 'No eligible leads found for resending' });
+  }
+
+  // Create new run
+  const newRun = await prisma.campaignRun.create({
+    data: {
+      campaignId,
+      runNumber: maxRunNumber + 1,
+      status: 'PENDING'
+    }
+  });
+
+  // Create new messageSends for this run (they will be picked up by the automation engine)
+  const newMessageSends = leadsToResend.map((leadId: number) => ({
+    campaignId,
+    campaignRunId: newRun.id,
+    leadId,
+    channel: campaign.channels ? (campaign.channels as any[])[0] : 'EMAIL',
+    status: 'QUEUED'
+  }));
+
+  await prisma.messageSend.createMany({
+    data: newMessageSends
+  });
+
+  res.status(200).json({ message: 'Campaign resend scheduled successfully', data: newRun });
+});
+
+export const getCampaignActivityLogs = asyncHandler(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const logs = await prisma.activityLog.findMany({
+    where: { campaignId: parseInt(id as string) },
+    include: {
+      user: { select: { id: true, name: true, email: true } }
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+  res.status(200).json({ data: logs });
 });

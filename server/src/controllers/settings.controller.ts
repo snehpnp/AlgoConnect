@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import axios from 'axios';
 import nodemailer from 'nodemailer';
 import prisma from '../models/prismaClient';
 import { checkAndIncrementEmailLimit } from '../utils/emailService';
@@ -238,12 +239,27 @@ export const testIntegration = async (req: Request, res: Response) => {
 // ─── GET /settings/message-logs ──────────────────────────────────────────────
 export const getMessageLogs = async (req: Request, res: Response) => {
   try {
-    const { channel, status, dateFrom, dateTo, page = '1', limit = '50' } = req.query;
+    const { channel, status, dateFrom, dateTo, search, page = '1', limit = '50' } = req.query;
 
     const where: any = {};
 
     if (channel && channel !== 'ALL') {
       where.messageSend = { channel: channel as string };
+    }
+
+    if (search) {
+      const searchTerm = (search as string).trim();
+      where.messageSend = {
+        ...where.messageSend,
+        lead: {
+          OR: [
+            { email: { contains: searchTerm, mode: 'insensitive' } },
+            { scrapedEmail: { contains: searchTerm, mode: 'insensitive' } },
+            { phone: { contains: searchTerm, mode: 'insensitive' } },
+            { name: { contains: searchTerm, mode: 'insensitive' } }
+          ]
+        }
+      };
     }
 
     if (status && status !== 'ALL') {
@@ -291,6 +307,7 @@ export const getMessageLogs = async (req: Request, res: Response) => {
       campaign: log.messageSend?.campaign,
       details: log.metadataJson,
       channel: log.messageSend?.channel,
+      failureReason: log.messageSend?.failureReason,
     }));
 
     res.json({
@@ -326,4 +343,125 @@ export const getEmailLimitLogs = async (req: Request, res: Response) => {
     console.error('Error fetching email limit logs:', error);
     res.status(500).json({ message: 'Internal server error' });
   }
+};
+
+// ─── GET /settings/system ──────────────────────────────────────────────
+export const getSystemSettings = async (req: Request, res: Response) => {
+  try {
+    const settings = await (prisma as any).systemSetting.findMany();
+    const config: Record<string, string> = {};
+    for (const s of settings) {
+      config[s.key] = s.value;
+    }
+    res.json(config);
+  } catch (error) {
+    console.error('Error fetching system settings:', error);
+    res.status(500).json({ message: 'Internal server error' });
+  }
+};
+
+// ─── POST /settings/system ──────────────────────────────────────────────
+export const updateSystemSettings = async (req: Request, res: Response) => {
+  try {
+    const updates: Record<string, string> = req.body;
+    if (!updates || typeof updates !== 'object') {
+      return res.status(400).json({ message: 'Invalid payload' });
+    }
+
+    for (const [key, value] of Object.entries(updates)) {
+      if (value === undefined || value === null) continue;
+      await (prisma as any).systemSetting.upsert({
+        where: { key },
+        update: { value: String(value) },
+        create: { key, value: String(value) }
+      });
+    }
+
+    res.json({ message: 'System settings updated successfully' });
+  } catch (error) {
+    console.error('Error updating system settings:', error);
+    res.status(500).json({ message: 'Internal server error' });
+  }
+};
+
+// ─── POST /settings/system/test ──────────────────────────────────────────────
+export const testSystemSetting = async (req: Request, res: Response) => {
+  try {
+    const { keyType, key } = req.body;
+    if (!keyType || !key) {
+      return res.status(400).json({ success: false, message: 'Missing keyType or key' });
+    }
+
+    if (keyType === 'GROQ_API_KEY') {
+      try {
+        await axios.get('https://api.groq.com/openai/v1/models', {
+          headers: { 'Authorization': `Bearer ${key}` }
+        });
+        return res.json({ success: true, message: 'Groq API Key is valid.' });
+      } catch (e) {
+        return res.json({ success: false, message: 'Invalid Groq API Key.' });
+      }
+    }
+
+    if (keyType === 'SERPER_API_KEY') {
+      try {
+        await axios.post('https://google.serper.dev/search', { q: 'test' }, {
+          headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' }
+        });
+        return res.json({ success: true, message: 'Serper API Key is valid.' });
+      } catch (e) {
+        return res.json({ success: false, message: 'Invalid Serper API Key.' });
+      }
+    }
+
+    if (keyType === 'GEMINI_API_KEY') {
+      try {
+        await axios.post(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${key}`,
+          { contents: [{ parts: [{ text: 'Reply OK' }] }] },
+          { headers: { 'Content-Type': 'application/json' } }
+        );
+        return res.json({ success: true, message: 'Gemini API Key is valid & active.' });
+      } catch (e: any) {
+        const msg = e?.response?.data?.error?.message || 'Invalid Gemini API Key or quota exceeded.';
+        return res.json({ success: false, message: msg });
+      }
+    }
+
+    if (keyType === 'TAVILY_API_KEYS') {
+      const keys = key.split(',').map((k: string) => k.trim()).filter((k: string) => k);
+      if (keys.length === 0) return res.json({ success: false, message: 'No keys provided.' });
+      
+      const failed = [];
+      for (const k of keys) {
+        try {
+          await axios.post('https://api.tavily.com/search', { api_key: k, query: 'test' }, {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        } catch (e) {
+          failed.push(k);
+        }
+      }
+      if (failed.length === 0) return res.json({ success: true, message: 'All Tavily keys are valid.' });
+      return res.json({ success: false, message: `Invalid Tavily Keys: ${failed.join(', ')}` });
+    }
+
+    return res.status(400).json({ success: false, message: 'Unsupported key type for testing.' });
+  } catch (error: any) {
+    console.error('Error testing system setting:', error);
+    res.status(500).json({ success: false, message: 'Error verifying key: ' + error.message });
+  }
+};
+
+// Utility to get a setting value on the server side (checks DB first, falls back to env)
+export const getSystemSetting = async (key: string): Promise<string | null> => {
+  try {
+    const setting = await (prisma as any).systemSetting.findUnique({
+      where: { key }
+    });
+    if (setting) return setting.value;
+  } catch (err) {
+    // ignore
+  }
+  return process.env[key] || null;
 };
