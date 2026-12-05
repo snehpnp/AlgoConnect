@@ -414,6 +414,20 @@ export const testSystemSetting = async (req: Request, res: Response) => {
       }
     }
 
+    if (keyType === 'GEMINI_API_KEY') {
+      try {
+        await axios.post(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${key}`,
+          { contents: [{ parts: [{ text: 'Reply OK' }] }] },
+          { headers: { 'Content-Type': 'application/json' } }
+        );
+        return res.json({ success: true, message: 'Gemini API Key is valid & active.' });
+      } catch (e: any) {
+        const msg = e?.response?.data?.error?.message || 'Invalid Gemini API Key or quota exceeded.';
+        return res.json({ success: false, message: msg });
+      }
+    }
+
     if (keyType === 'TAVILY_API_KEYS') {
       const keys = key.split(',').map((k: string) => k.trim()).filter((k: string) => k);
       if (keys.length === 0) return res.json({ success: false, message: 'No keys provided.' });

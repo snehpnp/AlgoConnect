@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation, useParams } from 'react-router-dom';
+import { apiClient } from '../services/apiClient';
 import {
   Plus,
   Upload,
@@ -362,6 +363,34 @@ export const Leads: React.FC = () => {
   const [showSavedViews, setShowSavedViews] = useState(false);
 
   // Rescrape Bounced Leads State
+  const [isBulkScraping, setIsBulkScraping] = useState(false);
+
+  const handleBulkScrape = async () => {
+    setIsBulkScraping(true);
+    try {
+      const res: any = await apiClient.post(
+        '/leads/bulk-find-websites',
+        {
+          leadIds: selectedLeadIds.length > 0 ? selectedLeadIds : undefined,
+          filters: selectedLeadIds.length === 0 ? {
+            search: search || undefined,
+            state: stateFilter || undefined,
+            city: cityFilter || undefined,
+            type: typeFilter || undefined,
+            status: statusFilter || undefined,
+          } : undefined,
+        },
+        { timeout: 300000 }
+      );
+      const data = res?.data?.data ?? res?.data ?? res;
+      toast.success(data?.message || 'Scraping started/completed for unscraped leads!');
+      fetchLeads();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to scrape leads');
+    } finally {
+      setIsBulkScraping(false);
+    }
+  };
   const [isRescraping, setIsRescraping] = useState(false);
   const [rescrapeReport, setRescrapeReport] = useState<{
     isOpen: boolean;
@@ -786,6 +815,15 @@ export const Leads: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
+              onClick={handleBulkScrape}
+              disabled={isBulkScraping}
+              className="btn-secondary flex-1 sm:flex-none justify-center !px-3 sm:!px-4 text-xs sm:text-sm"
+              title="Scrape websites, secondary emails & phones for unscraped leads"
+            >
+              {isBulkScraping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 text-amber-500" />}
+              <span>{isBulkScraping ? 'Scraping...' : 'Scrape Leads'}</span>
+            </button>
+            <button
               onClick={() => navigate('/leads/import')}
               className="btn-secondary flex-1 sm:flex-none justify-center !px-3 sm:!px-4 text-xs sm:text-sm"
             >
@@ -1141,7 +1179,7 @@ export const Leads: React.FC = () => {
 
                           <div className="flex-1 min-w-0">
                             <div className="flex items-start justify-between gap-2">
-                              <p className="font-bold text-sm text-slate-800 truncate">{lead.name}</p>
+                              <p className={`font-bold text-sm truncate ${!lead.website ? 'text-red-600' : 'text-slate-800'}`}>{lead.name}</p>
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1324,7 +1362,7 @@ export const Leads: React.FC = () => {
                                     href={lead.website ? lead.website : `https://www.google.com/search?q=${encodeURIComponent(lead.name)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="font-semibold text-primary hover:underline group block min-w-0"
+                                    className={`font-semibold hover:underline group block min-w-0 ${!lead.website ? 'text-red-600' : 'text-primary'}`}
                                     title="Click to search on Google"
                                   >
                                     {lead.name}

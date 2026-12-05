@@ -92,10 +92,73 @@ export const extractPhones = (html: string): string[] => {
   return unique;
 };
 
+const getGeminiKey = async (): Promise<string | null> => {
+  return (await getSystemSetting('GEMINI_API_KEY')) || process.env.GEMINI_API_KEY || null;
+};
+
+const isSkippedHost = (urlStr: string): boolean => {
+  try {
+    const host = new URL(urlStr).hostname.replace(/^www\./, '').toLowerCase();
+    return SKIP_DOMAINS.some((d) => host.includes(d));
+  } catch {
+    return true;
+  }
+};
+
+export const findWebsiteWithGemini = async (
+  name: string,
+  registrationNo?: string | null
+): Promise<string | null> => {
+  const apiKey = await getGeminiKey();
+  if (!apiKey || !name) return null;
+
+  const prompt = `Find the official personal or company website URL for this SEBI registered entity:
+Name: "${name}"
+${registrationNo ? `SEBI Registration No: "${registrationNo}"` : ''}
+
+Rules:
+- Return ONLY their own official website URL (e.g. https://example.com).
+- Strictly IGNORE directories, aggregators, social media, SEBI/MCA portals, stock brokers, or multi-advisor platforms (like justdial, linkedin, zaubacorp, sebi.gov.in, moneycontrol, indiamart, facebook, instagram, youtube, etc.).
+- If you cannot find a genuine official website belonging to this entity, respond with: NONE
+- Output ONLY the URL or NONE, nothing else.`;
+
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.1 },
+        }),
+      }
+    );
+    if (!resp.ok) return null;
+    const data: any = await resp.json();
+    const text = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+    if (!text || text.toUpperCase().includes('NONE')) return null;
+
+    const urlMatch = text.match(/https?:\/\/[^\s"'<>]+/i);
+    if (!urlMatch) return null;
+    const candidate = originOf(urlMatch[0]);
+    if (isSkippedHost(candidate)) return null;
+    return candidate;
+  } catch {
+    return null;
+  }
+};
+
 export const findWebsiteFromSearch = async (
   name: string,
   registrationNo?: string | null
 ): Promise<string | null> => {
+  // 1. Try Gemini Flash with Google Search Grounding first
+  const geminiWebsite = await findWebsiteWithGemini(name, registrationNo);
+  if (geminiWebsite) return geminiWebsite;
+
+  // 2. Fallback to Serper API if configured
   const key = await getSystemSetting('SERPER_API_KEY');
   if (!key || !name) return null;
 
@@ -184,9 +247,57 @@ export const scrapeWebsiteContactInfo = async (website: string) => {
   const emails = extractEmails(html, origin);
   const phones = extractPhones(html);
 
+  let emailFound = emails[0] || null;
+  let phoneFound = phones[0] || null;
+
+  // Gemini fallback if regex missed email or phone
+  if (html.length > 0 && (!emailFound || !phoneFound)) {
+    const apiKey = await getGeminiKey();
+    if (apiKey) {
+      try {
+        const plainText = html
+          .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .slice(0, 15000);
+
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [{
+                  text: `Extract the contact email and Indian phone/WhatsApp number from this website text. Return ONLY valid JSON: {"email": string|null, "phone": string|null}.\n\nText:\n${plainText}`
+                }]
+              }],
+              generationConfig: { temperature: 0, responseMimeType: 'application/json' },
+            }),
+          }
+        );
+        if (resp.ok) {
+          const data: any = await resp.json();
+          const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+          const parsed = JSON.parse(raw);
+          if (!emailFound && parsed.email && isValidEmail(String(parsed.email))) {
+            emailFound = String(parsed.email).trim().toLowerCase();
+          }
+          if (!phoneFound && parsed.phone) {
+            const pMatch = String(parsed.phone).match(/(?:\+91[\s-]?)?[6-9]\d{9}/);
+            if (pMatch) phoneFound = pMatch[0].replace(/[\s-]/g, '');
+          }
+        }
+      } catch {
+        // ignore Gemini extraction errors
+      }
+    }
+  }
+
   return {
     htmlFound: html.length > 0,
-    emailFound: emails[0] || null,
-    phoneFound: phones[0] || null,
+    emailFound,
+    phoneFound,
   };
 };

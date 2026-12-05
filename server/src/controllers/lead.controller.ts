@@ -1439,44 +1439,71 @@ export const getLeadManagementStats = asyncHandler(async (req: Request, res: Res
 
 
 export const bulkFindWebsites = asyncHandler(async (req: Request, res: Response) => {
-  const { leadIds } = req.body;
-  if (!leadIds || !Array.isArray(leadIds) || leadIds.length === 0) {
-    return res.status(400).json({ message: 'No lead IDs provided' });
-  }
+  const { leadIds, filters } = req.body;
+  const hasIds = Array.isArray(leadIds) && leadIds.length > 0;
 
-  const leads = await prisma.lead.findMany({
-    where: { id: { in: leadIds }, OR: [{ website: null }, { website: '' }] },
-  });
+  const unscrapedCondition = {
+    AND: [
+      { OR: [{ scrapedEmail: null }, { scrapedEmail: '' }] },
+      { OR: [{ scrapedPhone: null }, { scrapedPhone: '' }] },
+    ],
+  };
 
-  let foundCount = 0;
-  for (const lead of leads) {
-    try {
-      const discovered = await findWebsiteFromSearch(lead.name, lead.registrationNo);
-      if (discovered) {
-        await prisma.lead.update({
-          where: { id: lead.id },
-          data: { website: discovered, hasOwnWebsite: true }
-        });
-        foundCount++;
-        await prisma.activityLog.create({
-          data: {
-            userId: (req as any).user?.id || 1,
-            action: 'WEBSITE_FOUND',
-            details: `Auto-discovered website (${discovered}) for Lead #${lead.id}`
-          }
-        });
-      }
-    } catch (error: any) {
-      console.error(`Failed to find website for ${lead.id}`, error);
-      if (error.message && error.message.includes('credits')) {
-        return res.status(400).json({ message: error.message });
-      }
+  const filterWhere: any = { ...unscrapedCondition };
+  if (hasIds) {
+    filterWhere.id = { in: leadIds };
+  } else if (filters) {
+    if (filters.state) filterWhere.state = filters.state;
+    if (filters.city) filterWhere.city = filters.city;
+    if (filters.type) filterWhere.type = filters.type;
+    if (filters.status) filterWhere.salesStage = filters.status;
+    if (filters.search) {
+      filterWhere.AND.push({
+        OR: [
+          { name: { contains: filters.search, mode: 'insensitive' } },
+          { email: { contains: filters.search, mode: 'insensitive' } },
+          { registrationNo: { contains: filters.search, mode: 'insensitive' } },
+        ],
+      });
     }
   }
 
-  res.status(200).json({ 
-    message: `Finished searching. Found websites for ${foundCount} out of ${leads.length} leads.`,
-    foundCount
+  const leads = await prisma.lead.findMany({
+    where: filterWhere,
+    take: hasIds ? undefined : 500,
+  });
+
+  let foundCount = 0;
+  const CONCURRENCY = 20;
+  for (let i = 0; i < leads.length; i += CONCURRENCY) {
+    const chunk = leads.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (lead) => {
+        try {
+          const site = lead.website || (await findWebsiteFromSearch(lead.name, lead.registrationNo));
+          if (site) {
+            const contact = await scrapeWebsiteContactInfo(site);
+            await prisma.lead.update({
+              where: { id: lead.id },
+              data: {
+                website: site,
+                hasOwnWebsite: true,
+                ...(contact.emailFound ? { scrapedEmail: contact.emailFound, email2: contact.emailFound } : {}),
+                ...(contact.phoneFound ? { scrapedPhone: contact.phoneFound, phone2: contact.phoneFound } : {}),
+              },
+            });
+            foundCount++;
+          }
+        } catch (error: any) {
+          console.error(`Failed to scrape for ${lead.id}`, error);
+        }
+      })
+    );
+  }
+
+  res.status(200).json({
+    message: `Scraped ${foundCount} out of ${leads.length} unscraped leads.`,
+    foundCount,
   });
 });
 
