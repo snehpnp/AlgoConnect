@@ -277,6 +277,8 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
       segments: matchingSegmentNames.length > 0 ? matchingSegmentNames : (campaign.segments?.map(s => s.name) || []),
       segmentDisplay: matchingSegmentNames.length > 0 ? matchingSegmentNames.join(', ') : (campaign.segments && campaign.segments.length > 0 ? campaign.segments.map(s => s.name).join(', ') : 'Manual Selection'),
       latestReply: latestReply || null,
+      sentAt: lastMessageSend?.sentAt || null,
+      openedAt: lastMessageSend?.openedAt || null,
       lastInteractionAt: latestReply?.receivedAt || lastEvent?.createdAt || lastMessageSend?.createdAt || null,
       failureReason: lastMessageSend?.failureReason || null
     };

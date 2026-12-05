@@ -884,7 +884,8 @@ export const Campaigns: React.FC = () => {
                       <th className="py-2.5 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wide">Segment</th>
                       <th className="py-2.5 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wide">Contact</th>
                       <th className="py-2.5 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wide">Status</th>
-                      <th className="py-2.5 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wide">Updated</th>
+                      <th className="py-2.5 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wide">Send Time</th>
+                      <th className="py-2.5 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wide">Open Time</th>
                       <th className="py-2.5 px-4 text-[11px] font-bold text-slate-500 uppercase tracking-wide text-right">Reply</th>
                     </tr>
                   </thead>
@@ -925,10 +926,17 @@ export const Campaigns: React.FC = () => {
                               )}
                             </div>
                           </td>
-                          <td className="py-2.5 px-4 text-xs font-medium text-slate-500 whitespace-nowrap">
-                            {lead.lastInteractionAt
-                              ? new Date(lead.lastInteractionAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-                              : 'N/A'}
+                          <td className="py-2.5 px-4 text-xs font-medium text-blue-600 whitespace-nowrap">
+                            {lead.sentAt
+                              ? new Date(lead.sentAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                              : lead.lastInteractionAt
+                                ? new Date(lead.lastInteractionAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                                : '—'}
+                          </td>
+                          <td className="py-2.5 px-4 text-xs font-medium text-purple-600 whitespace-nowrap">
+                            {lead.openedAt
+                              ? new Date(lead.openedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                              : '—'}
                           </td>
                           <td className="py-2.5 px-4 text-right">
                             {lead.status === 'REPLIED' && lead.latestReply && (

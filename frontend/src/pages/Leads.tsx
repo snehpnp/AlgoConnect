@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { leadsService } from '../services/leads.service';
+import * as XLSX from 'xlsx';
 import type { Lead } from '../services/leads.service';
 import { usersService } from '../services/users.service';
 import type { User } from '../services/users.service';
@@ -185,6 +186,110 @@ const stageColorClasses = (stage?: string) => {
 const SALES_STAGES = ['New', 'Contacted', 'Qualified', 'Follow-up', 'Negotiation', 'Client Won', 'Client Lost', 'Do Not Contact'];
 
 export const Leads: React.FC = () => {
+  const [isExporting, setIsExporting] = useState(false);
+
+  const handleExport = async () => {
+    try {
+      setIsExporting(true);
+      const res: any = await leadsService.getLeads({
+        page: 1,
+        limit: 10000,
+        search: searchQuery || undefined,
+        state: stateFilter !== 'All' ? stateFilter : undefined,
+        city: cityFilter !== 'All' ? cityFilter : undefined,
+        type: typeFilter !== 'All' ? typeFilter : undefined,
+        sellsAlgoTrading: algoTradingFilter !== 'All' ? algoTradingFilter : undefined,
+        exchangeName: exchangeNameFilter !== 'All' ? exchangeNameFilter : undefined,
+        otherListings: otherListingsFilter !== 'All' ? otherListingsFilter : undefined,
+      });
+
+      const rows = (res?.data || res?.leads || []).map((l: any, idx: number) => ({
+        'S.No': idx + 1,
+        'ID': l.id ?? '',
+        'Name': l.name || '',
+        'Email': l.email || '',
+        'Email 2': l.email2 || '',
+        'Phone': l.phone || '',
+        'Phone 2': l.phone2 || '',
+        'City': l.city || '',
+        'State': l.state || '',
+        'Type': l.type || '',
+        'Source': l.source || '',
+        'Sales Stage': l.salesStage || '',
+        'Status': l.status || '',
+        'Sells Algo Trading': l.sellsAlgoTrading || '',
+        'Exchange Name': l.exchangeName || '',
+        'Other Listings': l.otherListings || '',
+        'Assigned To': l.user?.name || 'Unassigned',
+        'Registration No': l.registrationNo || '',
+        'Website': l.website || '',
+        'Follow Up Date': l.nextFollowUpAt ? new Date(l.nextFollowUpAt).toLocaleDateString('en-IN') : '',
+        'Created At': l.createdAt ? new Date(l.createdAt).toLocaleDateString('en-IN') : '',
+      }));
+
+      if (rows.length === 0) {
+        alert('No leads found for the selected filters.');
+        return;
+      }
+
+      const headers = Object.keys(rows[0]);
+      const escapeHtml = (val: any) =>
+        String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
+      const headerHtml = headers
+        .map(
+          (h) =>
+            `<th style="background-color:#1E3A8A;color:#FFFFFF;font-family:Calibri,sans-serif;font-size:13pt;font-weight:bold;padding:10px 14px;border:1px solid #1E40AF;text-align:left;white-space:nowrap;${h === 'Phone' || h === 'Phone 2' ? 'min-width:160px;width:160px;' : ''}">${escapeHtml(h)}</th>`
+        )
+        .join('');
+
+      const bodyHtml = rows
+        .map((row: any, idx: number) => {
+          const bg = idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF';
+          const cells = headers
+            .map((h) => {
+              const isPhone = h === 'Phone' || h === 'Phone 2';
+              const style = `background-color:${bg};color:#0F172A;font-family:Calibri,sans-serif;font-size:11pt;padding:7px 14px;border:1px solid #CBD5E1;white-space:nowrap;${isPhone ? 'min-width:160px;width:160px;mso-number-format:\\@;' : ''}`;
+              return `<td style="${style}">${escapeHtml(row[h])}</td>`;
+            })
+            .join('');
+          return `<tr>${cells}</tr>`;
+        })
+        .join('');
+
+      const excelHtml = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+        <head><meta charset="UTF-8" /></head>
+        <body>
+          <table border="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+            <thead><tr>${headerHtml}</tr></thead>
+            <tbody>${bodyHtml}</tbody>
+          </table>
+        </body>
+        </html>
+      `;
+
+      const blob = new Blob([excelHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const today = new Date().toISOString().slice(0, 10);
+      link.href = url;
+      link.setAttribute('download', `leads_export_${today}.xls`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Export failed:', err);
+      alert('Failed to export leads. Please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
   const navigate = useNavigate();
   const location = useLocation();
   const { id } = useParams<{ id?: string }>();
@@ -633,21 +738,11 @@ export const Leads: React.FC = () => {
             </button>
             <button
               className="btn-secondary flex-1 sm:flex-none justify-center !px-3 sm:!px-4 text-xs sm:text-sm"
-              onClick={() => {
-                const params = new URLSearchParams();
-                if (stateFilter !== 'All') params.set('stateFilter', stateFilter);
-                if (cityFilter !== 'All') params.set('cityFilter', cityFilter);
-                if (typeFilter !== 'All') params.set('typeFilter', typeFilter);
-                if (algoTradingFilter !== 'All') params.set('sellsAlgoTrading', algoTradingFilter);
-                if (exchangeNameFilter !== 'All') params.set('exchangeName', exchangeNameFilter);
-                if (otherListingsFilter !== 'All') params.set('otherListings', otherListingsFilter);
-                if (searchQuery) params.set('search', searchQuery);
-                const baseUrl = (import.meta as any).env?.VITE_API_URL || '';
-                window.open(`${baseUrl}/api/leads/export/csv?${params.toString()}`, '_blank');
-              }}
+              disabled={isExporting}
+              onClick={handleExport}
             >
-              <Download className="h-4 w-4" />
-              <span>Export</span>
+              {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              <span>{isExporting ? 'Exporting...' : 'Export'}</span>
             </button>
             <button
               onClick={() => handleOpenForm()}
