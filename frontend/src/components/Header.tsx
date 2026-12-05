@@ -48,6 +48,7 @@ export const Header: React.FC<HeaderProps> = ({ setIsSidebarOpen, isSidebarColla
   if (!user) return null;
 
   return (
+    
     <header className={`fixed top-0 right-0 left-0 ${isSidebarCollapsed ? 'lg:left-[80px]' : 'lg:left-[240px]'} z-30 flex h-14 sm:h-16 items-center justify-between border-b border-white/60 bg-white/70 backdrop-blur-xl px-3 sm:px-6 shadow-sm transition-all duration-300`}>
       <div className="flex items-center gap-2 sm:gap-6 flex-1 min-w-0">
         <button
@@ -244,5 +245,6 @@ export const Header: React.FC<HeaderProps> = ({ setIsSidebarOpen, isSidebarColla
         </div>
       </div>
     </header>
+    
   );
 };
