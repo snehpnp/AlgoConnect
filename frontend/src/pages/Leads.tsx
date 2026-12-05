@@ -373,11 +373,11 @@ export const Leads: React.FC = () => {
         {
           leadIds: selectedLeadIds.length > 0 ? selectedLeadIds : undefined,
           filters: selectedLeadIds.length === 0 ? {
-            search: search || undefined,
-            state: stateFilter || undefined,
-            city: cityFilter || undefined,
-            type: typeFilter || undefined,
-            status: statusFilter || undefined,
+            search: searchQuery || undefined,
+            state: stateFilter !== 'All' ? stateFilter : undefined,
+            city: cityFilter !== 'All' ? cityFilter : undefined,
+            type: typeFilter !== 'All' ? typeFilter : undefined,
+            status: unifiedStatusFilter !== 'All' ? unifiedStatusFilter : undefined,
           } : undefined,
         },
         { timeout: 300000 }

@@ -8,6 +8,7 @@ export function SystemSettings() {
     TAVILY_API_KEYS: '',
     GROQ_API_KEY: '',
     SERPER_API_KEY: '',
+    GEMINI_API_KEY: '',
     BACKEND_URL: ''
   });
   const [loading, setLoading] = useState(true);
