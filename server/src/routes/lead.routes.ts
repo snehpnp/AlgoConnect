@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { importLeads, getLeads, getLeadById, createLead, updateLead, deleteLead, getLeadLogs, sendDirectMessage, getLeadMessageHistory } from '../controllers/lead.controller';
+import { checkSebiNewLeads, importSebiLeads } from '../controllers/sebi-sync.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 import multer from 'multer';
 import path from 'path';
@@ -21,6 +22,8 @@ const router = Router();
 
 // All lead routes require a valid JWT token
 router.get('/', authenticate, getLeads);
+router.post('/sebi-check', authenticate, checkSebiNewLeads);
+router.post('/sebi-import', authenticate, importSebiLeads);
 router.post('/', authenticate, createLead);
 router.get('/:id', authenticate, getLeadById);
 router.put('/:id', authenticate, updateLead);

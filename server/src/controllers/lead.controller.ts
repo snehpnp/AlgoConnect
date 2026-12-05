@@ -710,6 +710,23 @@ export const checkExistingRegNos = asyncHandler(async (req: Request, res: Respon
   return res.status(200).json({ existing });
 });
 
+const inferLeadTypeFromRegNo = (regNo?: string, fallbackType?: string): string => {
+  if (!regNo) return fallbackType || 'Manual';
+  const upper = regNo.trim().toUpperCase();
+  if (upper.startsWith('INH')) return 'Research Analyst (RA)';
+  if (upper.startsWith('INA')) return 'Investment Adviser (IA)';
+  if (upper.startsWith('INP')) return 'Portfolio Manager';
+  if (upper.startsWith('INZ') || upper.startsWith('INB')) return 'Stock Broker';
+  if (upper.startsWith('INR')) return 'Registrar & Transfer Agent';
+  if (upper.startsWith('INM')) return 'Merchant Banker';
+  if (upper.startsWith('IN/REIT') || upper.startsWith('IN/SMREIT')) return 'REIT';
+  if (upper.startsWith('IN/VCF')) return 'Venture Capital Fund';
+  if (upper.startsWith('IN/KRA')) return 'KYC Registration Agency';
+  if (upper.startsWith('IN/ERP')) return 'ESG Rating Provider';
+  if (upper.startsWith('IN/VM')) return 'Vault Manager';
+  return fallbackType || 'SEBI Intermediary';
+};
+
 export const processFile = asyncHandler(async (req: Request, res: Response) => {
   const { filename, entityType, mappings } = req.body;
   const userId = req.user?.id;
@@ -797,6 +814,7 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
         if (!name || name === 'Unknown Entity' || name === '') continue; // Skip empty rows
 
         const regNo = getVal(mappings.regNoCol);
+        if (mappings.regNoCol !== undefined && !regNo) continue; // Skip rows without Registration No.
         if (regNo && seenRegNos.has(regNo)) continue; // Skip intra-file duplicates
         if (regNo) seenRegNos.add(regNo);
         
@@ -815,7 +833,7 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
           exchangeName: getVal(mappings.exchangeNameCol),
           tradeName: getVal(mappings.tradeNameCol),
           source: 'IMPORT',
-          type: entityType || 'Manual',
+          type: inferLeadTypeFromRegNo(regNo, entityType),
           salesStage: 'New',
           verificationStatus: 'Imported',
           engagementStatus: 'Not Engaged',
@@ -868,7 +886,8 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
             if (!name || name === 'Unknown Entity' || name === '') continue; // Skip empty rows
 
             const regNo = getVal(mappings.regNoCol);
-            if (regNo && seenRegNos.has(regNo)) continue; // Skip intra-file duplicates
+            if (mappings.regNoCol !== undefined && !regNo) continue; // Skip rows without Registration No.
+        if (regNo && seenRegNos.has(regNo)) continue; // Skip intra-file duplicates
             if (regNo) seenRegNos.add(regNo);
 
             batch.push({
@@ -886,7 +905,7 @@ export const processFile = asyncHandler(async (req: Request, res: Response) => {
               exchangeName: getVal(mappings.exchangeNameCol),
               tradeName: getVal(mappings.tradeNameCol),
               source: 'IMPORT',
-              type: entityType || 'Manual',
+              type: inferLeadTypeFromRegNo(regNo, entityType),
               salesStage: 'New',
               verificationStatus: 'Imported',
               engagementStatus: 'Not Engaged',
