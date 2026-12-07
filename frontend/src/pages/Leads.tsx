@@ -46,6 +46,17 @@ const hasValue = (val: any): boolean => {
   return str !== '' && str.toLowerCase() !== 'null';
 };
 
+const SEBI_LEAD_TYPES = [
+  'AIF',
+  'SB - Equity',
+  'SB - Equity Derivative',
+  'SB - Currency Derivative',
+  'SB - Interest Rate Derivative',
+  'SB - Debt',
+  'SB - Commodity Derivative',
+  'MF',
+];
+
 // Compute a deterministic lead score based on status components and data completeness
 const getLeadScore = (lead: Lead): number => {
   let score = 0;
@@ -958,6 +969,9 @@ export const Leads: React.FC = () => {
                   <option value="Investment Advisor (IA)">Investment Advisor (IA)</option>
                   <option value="Sub Broker">Sub Broker</option>
                   <option value="Research Analyst (RA)">Research Analyst (RA)</option>
+                  {SEBI_LEAD_TYPES.map((type) => (
+                    <option key={type} value={type}>{type}</option>
+                  ))}
                 </select>
 
                 <select
@@ -1887,6 +1901,9 @@ export const Leads: React.FC = () => {
                         <option value="IA">IA</option>
                         <option value="Sub Broker">Sub Broker</option>
                         <option value="RA">RA</option>
+                        {SEBI_LEAD_TYPES.map((type) => (
+                          <option key={type} value={type}>{type}</option>
+                        ))}
                       </select>
                     </div>
                     <div>
