@@ -969,6 +969,7 @@ export const Leads: React.FC = () => {
                   <option value="Investment Advisor (IA)">Investment Advisor (IA)</option>
                   <option value="Sub Broker">Sub Broker</option>
                   <option value="Research Analyst (RA)">Research Analyst (RA)</option>
+                  <option value="Stock Broker">Stock Broker</option>
                   {SEBI_LEAD_TYPES.map((type) => (
                     <option key={type} value={type}>{type}</option>
                   ))}
@@ -1901,6 +1902,7 @@ export const Leads: React.FC = () => {
                         <option value="IA">IA</option>
                         <option value="Sub Broker">Sub Broker</option>
                         <option value="RA">RA</option>
+                        <option value="Stock Broker">Stock Broker</option>
                         {SEBI_LEAD_TYPES.map((type) => (
                           <option key={type} value={type}>{type}</option>
                         ))}

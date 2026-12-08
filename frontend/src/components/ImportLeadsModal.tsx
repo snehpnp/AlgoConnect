@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { leadsService } from '../services/leads.service';
+import { IMPORT_ENTITY_TYPES } from '../constants/leadTypes';
 
 interface ImportLeadsModalProps {
   open: boolean;
@@ -353,10 +354,9 @@ export const ImportLeadsModal: React.FC<ImportLeadsModalProps> = ({ open, onClos
                   </div>
                   <select value={entityType} onChange={e => setEntityType(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-400 transition-all">
-                    <option value="Research Analyst (RA)">Research Analyst (RA)</option>
-                    <option value="Investment Advisor (IA)">Investment Advisor (IA)</option>
-                    <option value="Sub Broker">Sub Broker</option>
-                    <option value="Manual">General / Unknown</option>
+                    {IMPORT_ENTITY_TYPES.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                   </select>
                   <p className="text-[10px] text-slate-400 mt-1.5">Used for filtering in Segments later.</p>
                 </div>

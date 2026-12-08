@@ -459,7 +459,7 @@ export const getSystemSetting = async (key: string): Promise<string | null> => {
     const setting = await (prisma as any).systemSetting.findUnique({
       where: { key }
     });
-    if (setting) return setting.value;
+    if (setting?.value && setting.value.trim()) return setting.value.trim();
   } catch (err) {
     // ignore
   }

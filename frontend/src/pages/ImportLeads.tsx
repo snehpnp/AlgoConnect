@@ -5,6 +5,7 @@ import { UploadCloud, FileSpreadsheet, ArrowLeft, CheckCircle2, Loader2, Target,
 import toast from 'react-hot-toast';
 import { leadsService } from '../services/leads.service';
 import { apiClient as api } from '../services/apiClient';
+import { IMPORT_ENTITY_TYPES } from '../constants/leadTypes';
 
 export const ImportLeads = () => {
   const navigate = useNavigate();
@@ -403,10 +404,9 @@ export const ImportLeads = () => {
                   onChange={(e) => setEntityType(e.target.value)}
                   className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 sm:py-2.5 text-sm font-medium text-slate-700 outline-none focus:border-blue-500 focus:bg-white transition-all"
                 >
-                  <option value="Research Analyst (RA)">Research Analyst (RA)</option>
-                  <option value="Investment Advisor (IA)">Investment Advisor (IA)</option>
-                  <option value="Sub Broker">Sub Broker</option>
-                  <option value="Manual">General / Unknown</option>
+                  {IMPORT_ENTITY_TYPES.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
                 </select>
                 <p className="text-[11px] text-[#64748B] mt-2">
                   This allows you to filter these leads efficiently in Segments later.
