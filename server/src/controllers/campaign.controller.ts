@@ -264,6 +264,19 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
        status = lastMessageSend.status;
     }
 
+    const sentAt = lastMessageSend?.sentAt || null;
+    const rawOpenedAt = lastMessageSend?.openedAt || null;
+    const isSameMinuteOpen = Boolean(
+      sentAt &&
+      rawOpenedAt &&
+      Math.floor(sentAt.getTime() / 60_000) === Math.floor(rawOpenedAt.getTime() / 60_000)
+    );
+    const openedAt = isSameMinuteOpen ? null : rawOpenedAt;
+
+    if (isSameMinuteOpen && status === 'OPENED') {
+      status = 'SENT';
+    }
+
     const matchingSegmentNames = (campaign.segments || [])
       .filter((seg: any) => isLeadInSegment(lead, seg.rules))
       .map((seg: any) => seg.name);
@@ -277,8 +290,8 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
       segments: matchingSegmentNames.length > 0 ? matchingSegmentNames : (campaign.segments?.map(s => s.name) || []),
       segmentDisplay: matchingSegmentNames.length > 0 ? matchingSegmentNames.join(', ') : (campaign.segments && campaign.segments.length > 0 ? campaign.segments.map(s => s.name).join(', ') : 'Manual Selection'),
       latestReply: latestReply || null,
-      sentAt: lastMessageSend?.sentAt || null,
-      openedAt: lastMessageSend?.openedAt || null,
+      sentAt,
+      openedAt,
       lastInteractionAt: latestReply?.receivedAt || lastEvent?.createdAt || lastMessageSend?.createdAt || null,
       failureReason: lastMessageSend?.failureReason || null
     };

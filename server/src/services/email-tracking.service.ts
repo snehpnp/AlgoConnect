@@ -33,8 +33,13 @@ export class EmailTrackingService {
       // Filter out automated pre-fetch / security scanner opens right after sending
       if (eventType === 'OPENED') {
         const sentTime = messageSend.sentAt || messageSend.createdAt;
-        if (sentTime && Date.now() - sentTime.getTime() < 60_000) {
-          console.log(`[Tracking] Ignored immediate OPENED (<60s after send) for ${providerMessageId}`);
+        const nowMs = Date.now();
+        if (
+          sentTime &&
+          (nowMs - sentTime.getTime() < 120_000 ||
+            Math.floor(nowMs / 60_000) === Math.floor(sentTime.getTime() / 60_000))
+        ) {
+          console.log(`[Tracking] Ignored immediate/same-minute OPENED for ${providerMessageId}`);
           return null;
         }
         const ua = (metadataJson?.userAgent || '').toLowerCase();
