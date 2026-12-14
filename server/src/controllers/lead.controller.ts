@@ -271,6 +271,23 @@ export const getLeads = asyncHandler(async (req: Request, res: Response) => {
       website: { not: null },
       NOT: { website: '' }
     });
+  } else if (dataFilter === 'OwnWebsite') {
+    if (!where.AND) where.AND = [];
+    where.AND.push({
+      website: { not: null },
+      NOT: { website: '' },
+      hasOwnWebsite: true
+    });
+  } else if (dataFilter === 'CommonWebsite') {
+    if (!where.AND) where.AND = [];
+    where.AND.push({
+      website: { not: null },
+      NOT: { website: '' },
+      OR: [
+        { hasOwnWebsite: false },
+        { enrichmentNotes: 'Common Website' }
+      ]
+    });
   } else if (dataFilter === 'MissingEmail') {
     if (!where.AND) where.AND = [];
     where.AND.push({ OR: [{ email: null }, { email: '' }] });

@@ -1011,6 +1011,8 @@ export const Leads: React.FC = () => {
                   <option value="MissingPhone">Missing Phone</option>
                   <option value="NoWebsite">Missing Website</option>
                   <option value="HasWebsite">Has Website</option>
+                  <option value="OwnWebsite">Own Website (Unique)</option>
+                  <option value="CommonWebsite">Common Website</option>
                 </select>
 
                 <select

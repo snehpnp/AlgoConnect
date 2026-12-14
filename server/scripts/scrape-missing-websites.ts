@@ -96,10 +96,16 @@ async function scrapeMissingWebsiteLead(
     let host = '';
     let emailFound: string | null = null;
     let phoneFound: string | null = null;
+    let isCommonWebsite = false;
+    let fallbackCandidate: string | null = null;
 
     for (const candidate of candidates) {
       const candidateHost = normalizeHost(candidate);
-      if (!candidateHost || usedHosts.has(candidateHost)) {
+      if (!candidateHost) continue;
+
+      if (!fallbackCandidate) fallbackCandidate = candidate;
+
+      if (usedHosts.has(candidateHost)) {
         stats.skippedDuplicateWebsite++;
         continue;
       }
@@ -118,11 +124,21 @@ async function scrapeMissingWebsiteLead(
       }
     }
 
+    // If no unique own website verified, scrape fallback candidate and tag it as Common Website
+    if (!website && fallbackCandidate) {
+      const siteRes = await scrapeWebsiteContactInfo(fallbackCandidate);
+      website = fallbackCandidate;
+      host = normalizeHost(fallbackCandidate);
+      emailFound = siteRes.emailFound;
+      phoneFound = siteRes.phoneFound;
+      isCommonWebsite = true;
+    }
+
     if (!website || !host) {
       if (await hasActiveSearchProvider()) {
         await markAsNoWebsite(id);
         stats.noWebsite++;
-        console.log(`⚠️ [Lead #${id}] ${lead.name} -> Marked as no website (${candidates.length} candidate(s) rejected/duplicate)`);
+        console.log(`⚠️ [Lead #${id}] ${lead.name} -> Marked as no website`);
       }
       return;
     }
@@ -130,8 +146,9 @@ async function scrapeMissingWebsiteLead(
 
     const updateData: Record<string, any> = {
       website,
-      hasOwnWebsite: true,
+      hasOwnWebsite: !isCommonWebsite,
       isEnriched: true,
+      enrichmentNotes: isCommonWebsite ? 'Common Website' : null,
     };
     stats.websitesFound++;
 
