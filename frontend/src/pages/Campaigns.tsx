@@ -447,10 +447,26 @@ export const Campaigns: React.FC = () => {
                     {openMenuId === camp.id && (
                       <div className="absolute right-0 top-10 z-50 w-48 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
                         {isAdmin && (
-                          <button onClick={() => toggleCampaignStatus(camp)} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 border-b border-slate-100">
-                            <div className={`h-2 w-2 rounded-full ${camp.status === 'ACTIVE' ? 'bg-amber-500' : 'bg-emerald-500'}`}></div>
-                            {camp.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
-                          </button>
+                          <>
+                            <button onClick={() => toggleCampaignStatus(camp)} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 border-b border-slate-100">
+                              <div className={`h-2 w-2 rounded-full ${camp.status === 'ACTIVE' ? 'bg-amber-500' : 'bg-emerald-500'}`}></div>
+                              {camp.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                            </button>
+                            {camp.status !== 'PAUSED' && camp.status !== 'COMPLETED' && (
+                              <button
+                                onClick={async () => {
+                                  setOpenMenuId(null);
+                                  await campaignService.updateCampaign(camp.id as number, { status: 'PAUSED' });
+                                  toast.success('Campaign paused (queued)');
+                                  fetchCampaigns();
+                                }}
+                                className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-amber-700 hover:bg-amber-50 border-b border-slate-100"
+                              >
+                                <div className="h-2 w-2 rounded-full bg-amber-500"></div>
+                                Pause (Queue)
+                              </button>
+                            )}
+                          </>
                         )}
                         <button onClick={() => navigate(`/campaigns/${camp.id}/edit`)} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
                           <Edit2 className="h-4 w-4" /> Edit
@@ -554,9 +570,31 @@ export const Campaigns: React.FC = () => {
                     </td>
                     <td className="py-4 px-6 align-middle"><span className="text-xs font-semibold text-slate-700">{camp.type}</span></td>
                     <td className="py-4 px-6 align-middle">
-                      <span className={`badge-${camp.status === 'ACTIVE' ? 'success' : 'neutral'}`}>
-                        {camp.status}
-                      </span>
+                      <select
+                        value={camp.status}
+                        onChange={async (e) => {
+                          const newStatus = e.target.value;
+                          try {
+                            await campaignService.updateCampaign(camp.id as number, { status: newStatus });
+                            toast.success(`Status updated to ${newStatus}`);
+                            fetchCampaigns();
+                          } catch {
+                            toast.error('Failed to update status');
+                          }
+                        }}
+                        className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-bold border outline-none ${
+                          camp.status === 'ACTIVE'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : camp.status === 'PAUSED'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        <option value="DRAFT">DRAFT</option>
+                        <option value="ACTIVE">ACTIVE</option>
+                        <option value="PAUSED">PAUSED</option>
+                        <option value="COMPLETED">COMPLETED</option>
+                      </select>
                     </td>
                     <td className="py-4 px-6 align-middle text-center">
                       <button

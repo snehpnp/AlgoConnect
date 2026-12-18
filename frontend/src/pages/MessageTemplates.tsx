@@ -8,6 +8,7 @@ import {
 import { Plus, Edit2, Trash2, X, Eye, PhoneCall, Mail, Send, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { apiClient } from '../services/apiClient';
 
 export const MessageTemplates = () => {
   const navigate = useNavigate();
@@ -322,13 +323,73 @@ export const MessageTemplates = () => {
             {/* Modal Body */}
             <div className="p-0 sm:p-6 h-[75vh] sm:max-h-[75vh] overflow-y-auto custom-scrollbar flex flex-col">
               {previewTemplate.type === 'EMAIL' ? (
-                <div className="bg-[#f6f8fc] sm:border border-slate-200 rounded-none sm:rounded-xl shadow-sm overflow-hidden flex-1 flex min-h-0">
-                  <iframe
-                    title="HTML preview"
-                    srcDoc={generateGmailPreview(previewTemplate.content, previewTemplate.subject || '')}
-                    className="flex-1 w-full h-full border-0"
-                    sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
-                  />
+                <div className="flex-1 flex flex-col gap-3 min-h-0">
+                  <div className="bg-[#f6f8fc] sm:border border-slate-200 rounded-none sm:rounded-xl shadow-sm overflow-hidden flex-1 flex min-h-0">
+                    <iframe
+                      title="HTML preview"
+                      srcDoc={generateGmailPreview(previewTemplate.content, previewTemplate.subject || '')}
+                      className="flex-1 w-full h-full border-0"
+                      sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
+                    />
+                  </div>
+                  {(previewTemplate as any).designJson?.attachments?.length > 0 && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                      <div className="text-xs font-semibold text-slate-600 mb-2">
+                        Attachments ({(previewTemplate as any).designJson.attachments.length})
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {(previewTemplate as any).designJson.attachments.map((att: any, idx: number) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => {
+                              try {
+                                if (!att.content && (att.url || att.path)) {
+                                  const raw = String(att.url || att.path);
+                                  const backendBase = (apiClient.defaults.baseURL || '').replace(/\/api\/?$/, '');
+                                  const fullUrl = /^https?:\/\//i.test(raw) ? raw : `${backendBase}/${raw.replace(/^\/+/, '')}`;
+                                  window.open(fullUrl, '_blank', 'noopener,noreferrer');
+                                  return;
+                                }
+                                if (!att.content) return;
+                                let mime = att.contentType || 'application/octet-stream';
+                                let bytes: Uint8Array;
+                                if (typeof att.content === 'object' && Array.isArray(att.content.data)) {
+                                  bytes = new Uint8Array(att.content.data);
+                                } else {
+                                  let b64 = String(att.content).replace(/\s+/g, '');
+                                  if (b64.startsWith('data:')) {
+                                    const m = b64.match(/^data:([^;]+);base64,(.*)$/);
+                                    if (m) { mime = m[1]; b64 = m[2]; }
+                                  }
+                                  const bin = atob(b64);
+                                  bytes = new Uint8Array(bin.length);
+                                  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                                }
+                                const blobUrl = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: mime }));
+                                const win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+                                if (!win) {
+                                  const a = document.createElement('a');
+                                  a.href = blobUrl;
+                                  a.download = att.filename || 'attachment';
+                                  a.click();
+                                }
+                              } catch {}
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-indigo-600 hover:underline cursor-pointer"
+                            title={`Click to open ${att.filename}`}
+                          >
+                            📎 {att.filename}
+                            {(() => {
+                              const bytes = att.size || (att.content ? Math.round((String(att.content).replace(/^data:[^;]+;base64,/, '').length * 3) / 4) : 0);
+                              if (!bytes) return null;
+                              return <span className="text-slate-400">({bytes >= 1048576 ? `${(bytes / 1048576).toFixed(2)} MB` : `${Math.round(bytes / 1024)} KB`})</span>;
+                            })()}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-6 max-w-md mx-auto relative mt-4">

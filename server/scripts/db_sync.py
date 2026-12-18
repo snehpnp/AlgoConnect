@@ -22,7 +22,7 @@ LOCAL = {
     "port": "5432",
     "db": "algoconnect",
     "user": "postgres",
-    "password": "quant_admin@123"
+    "password": "123456"
 }
 
 # ======================================================

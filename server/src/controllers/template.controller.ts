@@ -94,11 +94,15 @@ export const testTemplate = asyncHandler(async (req: Request, res: Response) => 
 
   if (template.type === 'EMAIL') {
     const sender = await getEmailSenderId();
+    const attachments = Array.isArray((template.designJson as any)?.attachments)
+      ? (template.designJson as any).attachments
+      : undefined;
     await sendEmail({
       from: `"Test Sender" <${sender}>`,
       to: recipient,
       subject: template.subject || 'Test Template Email',
       html: template.content,
+      attachments,
       messageId: `test_${Date.now()}@algoconnect.local`
     });
   } else if (template.type === 'WHATSAPP') {

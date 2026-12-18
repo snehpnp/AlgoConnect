@@ -277,10 +277,26 @@ export const startCampaignRunner = () => {
             data: { status: 'COMPLETED' }
           });
           
-            await prisma.campaignRun.updateMany({
+          await prisma.campaignRun.updateMany({
             where: { campaignId: campaign.id, status: 'PENDING' },
             data: { status: 'COMPLETED' }
           });
+
+          // Auto-activate the next PAUSED campaign in queue if no other campaign is ACTIVE
+          const remainingActive = await prisma.campaign.count({ where: { status: 'ACTIVE' } });
+          if (remainingActive === 0) {
+            const nextPaused = await prisma.campaign.findFirst({
+              where: { status: 'PAUSED' },
+              orderBy: { updatedAt: 'asc' }
+            });
+            if (nextPaused) {
+              await prisma.campaign.update({
+                where: { id: nextPaused.id },
+                data: { status: 'ACTIVE' }
+              });
+              console.log(`[CampaignRunner] Auto-activated queued PAUSED campaign #${nextPaused.id} (${nextPaused.name})`);
+            }
+          }
          
         }
       }

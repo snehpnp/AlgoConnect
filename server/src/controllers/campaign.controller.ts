@@ -66,9 +66,26 @@ export const buildWhereClauseFromSegmentRules = (rules: any): any => {
 
   const whereClause: any = {};
   
-  if (rules.entityType && rules.entityType !== 'All') whereClause.type = rules.entityType;
+  if (rules.openedOnly) {
+    whereClause.messageSends = {
+      some: { status: { in: ['OPENED', 'CLICKED', 'REPLIED'] } },
+    };
+  }
+  if (rules.entityType && rules.entityType !== 'All') {
+    if (Array.isArray(rules.entityType)) {
+      if (rules.entityType.length > 0) whereClause.type = { in: rules.entityType };
+    } else {
+      whereClause.type = rules.entityType;
+    }
+  }
   if (rules.region && rules.region !== 'All') whereClause.state = { equals: rules.region, mode: 'insensitive' };
-  if (rules.city && rules.city !== 'All') whereClause.city = { equals: rules.city, mode: 'insensitive' };
+  if (rules.city && rules.city !== 'All') {
+    if (Array.isArray(rules.city)) {
+      if (rules.city.length > 0) whereClause.city = { in: rules.city, mode: 'insensitive' };
+    } else {
+      whereClause.city = { equals: rules.city, mode: 'insensitive' };
+    }
+  }
   if (rules.activityStatus && rules.activityStatus !== 'All') whereClause.verificationStatus = rules.activityStatus;
   
   if (rules.websiteStatus === 'NoWebsite') {
@@ -88,7 +105,11 @@ export const buildWhereClauseFromSegmentRules = (rules: any): any => {
   }
 
   if (rules.exchangeName && rules.exchangeName !== 'All') {
-    whereClause.exchangeName = rules.exchangeName;
+    if (Array.isArray(rules.exchangeName)) {
+      if (rules.exchangeName.length > 0) whereClause.exchangeName = { in: rules.exchangeName };
+    } else {
+      whereClause.exchangeName = rules.exchangeName;
+    }
   }
   
   if (rules.otherListings === 'Yes') {
@@ -146,8 +167,15 @@ export const getLeadsForSegments = async (segments: any[]): Promise<{ id: number
 export const isLeadInSegment = (lead: any, rules: any): boolean => {
   if (!rules || typeof rules !== 'object' || Object.keys(rules).length === 0) return true;
 
+  if (rules.openedOnly) {
+    if (!['Opened', 'Clicked', 'Replied', 'Demo Requested'].includes(lead.engagementStatus)) return false;
+  }
   if (rules.entityType && rules.entityType !== 'All') {
-    if (lead.type !== rules.entityType) return false;
+    if (Array.isArray(rules.entityType)) {
+      if (rules.entityType.length > 0 && !rules.entityType.includes(lead.type)) return false;
+    } else if (lead.type !== rules.entityType) {
+      return false;
+    }
   }
   if (rules.region && rules.region !== 'All') {
     if (!lead.state || lead.state.toLowerCase() !== rules.region.toLowerCase()) return false;

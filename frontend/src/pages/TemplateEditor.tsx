@@ -251,6 +251,59 @@ export const TemplateEditor = () => {
     }
   };
 
+  const handleOpenAttachment = (att: any) => {
+    try {
+      if (!att.content && (att.url || att.path)) {
+        const raw = String(att.url || att.path);
+        const backendBase = (apiClient.defaults.baseURL || '').replace(/\/api\/?$/, '');
+        const fullUrl = /^https?:\/\//i.test(raw) ? raw : `${backendBase}/${raw.replace(/^\/+/, '')}`;
+        window.open(fullUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      if (!att.content) {
+        toast.error('Attachment preview not available');
+        return;
+      }
+      const mime = att.contentType || 'application/octet-stream';
+      let bytes: Uint8Array;
+      if (typeof att.content === 'object' && Array.isArray(att.content.data)) {
+        bytes = new Uint8Array(att.content.data);
+      } else {
+        let b64 = String(att.content).replace(/\s+/g, '');
+        let detectedMime = mime;
+        if (b64.startsWith('data:')) {
+          const match = b64.match(/^data:([^;]+);base64,(.*)$/);
+          if (match) {
+            detectedMime = match[1];
+            b64 = match[2];
+          }
+        }
+        const byteChars = atob(b64);
+        bytes = new Uint8Array(byteChars.length);
+        for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
+        const blobUrl = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: detectedMime }));
+        const win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        if (!win) {
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = att.filename || 'attachment';
+          a.click();
+        }
+        return;
+      }
+      const blobUrl = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: mime }));
+      const win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      if (!win) {
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = att.filename || 'attachment';
+        a.click();
+      }
+    } catch {
+      toast.error('Failed to open attachment');
+    }
+  };
+
   const removeAttachment = (index: number) => {
     setFormData(prev => {
       const currentDesign = prev.designJson || {};
@@ -620,9 +673,19 @@ export const TemplateEditor = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                         {formData.designJson.attachments.map((att: any, idx: number) => (
                           <div key={idx} className="flex items-center justify-between bg-white border border-slate-200 rounded-md px-3 py-2">
-                            <span className="text-xs text-slate-600 truncate mr-2" title={att.filename}>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAttachment(att)}
+                              className="text-xs text-indigo-600 hover:underline truncate mr-2 text-left cursor-pointer"
+                              title={`Click to open ${att.filename}`}
+                            >
                               {att.filename}
-                            </span>
+                              {(() => {
+                                const bytes = att.size || (att.content ? Math.round((String(att.content).replace(/^data:[^;]+;base64,/, '').length * 3) / 4) : 0);
+                                if (!bytes) return null;
+                                return <span className="text-slate-400 ml-1">({bytes >= 1048576 ? `${(bytes / 1048576).toFixed(2)} MB` : `${Math.round(bytes / 1024)} KB`})</span>;
+                              })()}
+                            </button>
                             <button
                               type="button"
                               onClick={() => removeAttachment(idx)}
@@ -678,9 +741,19 @@ export const TemplateEditor = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                         {formData.designJson.attachments.map((att: any, idx: number) => (
                           <div key={idx} className="flex items-center justify-between bg-white border border-slate-200 rounded-md px-3 py-2">
-                            <span className="text-xs text-slate-600 truncate mr-2" title={att.filename}>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAttachment(att)}
+                              className="text-xs text-indigo-600 hover:underline truncate mr-2 text-left cursor-pointer"
+                              title={`Click to open ${att.filename}`}
+                            >
                               {att.filename}
-                            </span>
+                              {(() => {
+                                const bytes = att.size || (att.content ? Math.round((String(att.content).replace(/^data:[^;]+;base64,/, '').length * 3) / 4) : 0);
+                                if (!bytes) return null;
+                                return <span className="text-slate-400 ml-1">({bytes >= 1048576 ? `${(bytes / 1048576).toFixed(2)} MB` : `${Math.round(bytes / 1024)} KB`})</span>;
+                              })()}
+                            </button>
                             <button
                               type="button"
                               onClick={() => removeAttachment(idx)}

@@ -65,7 +65,7 @@ export const CreateEditSegment = () => {
     }
   }, [rules.region]);
 
-  const handleRuleChange = (key: keyof SegmentRule, value: string) => {
+  const handleRuleChange = (key: keyof SegmentRule, value: any) => {
     setRules((prev) => ({ ...prev, [key]: value }));
     setPreviewCount(null); // Reset count on filter change
   };
@@ -166,27 +166,59 @@ export const CreateEditSegment = () => {
               
               <div>
                 <label className="block text-xs font-bold text-[#64748B] uppercase tracking-wider mb-1.5 flex justify-between">
-                  Entity Type
+                  Entity Type (Multi-Select)
                   {isLoadingOptions && <Loader2 className="h-3 w-3 animate-spin text-primary" />}
                 </label>
-                <select
-                  value={rules.entityType}
-                  onChange={(e) => handleRuleChange('entityType', e.target.value)}
-                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5 text-sm font-medium text-slate-700 outline-none focus:border-primary focus:bg-white"
-                >
-                  <option value="All">Any Entity Type</option>
-                  {dbOptions.types.map(type => (
-                    <option key={type} value={type}>{type}</option>
-                  ))}
-                  {/* Fallbacks if DB is empty */}
-                  {dbOptions.types.length === 0 && !isLoadingOptions && (
-                    <>
-                      <option value="Research Analyst (RA)">Research Analyst (RA)</option>
-                      <option value="Investment Advisor (IA)">Investment Advisor (IA)</option>
-                      <option value="Sub Broker">Sub Broker</option>
-                    </>
-                  )}
-                </select>
+                <div className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2 max-h-40 overflow-y-auto flex flex-wrap gap-1.5">
+                  {(() => {
+                    const selectedTypes: string[] = Array.isArray(rules.entityType)
+                      ? rules.entityType
+                      : rules.entityType && rules.entityType !== 'All'
+                      ? [rules.entityType]
+                      : [];
+                    const availableTypes = dbOptions.types.length > 0
+                      ? dbOptions.types
+                      : ['Research Analyst (RA)', 'Investment Advisor (IA)', 'Sub Broker', 'Manual'];
+                    const toggleType = (t: string) => {
+                      const next = selectedTypes.includes(t)
+                        ? selectedTypes.filter((x) => x !== t)
+                        : [...selectedTypes, t];
+                      handleRuleChange('entityType', next.length === 0 ? 'All' : next);
+                    };
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleRuleChange('entityType', 'All')}
+                          className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                            selectedTypes.length === 0
+                              ? 'bg-primary text-white border-primary'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Any Entity Type
+                        </button>
+                        {availableTypes.map((type) => {
+                          const active = selectedTypes.includes(type);
+                          return (
+                            <button
+                              key={type}
+                              type="button"
+                              onClick={() => toggleType(type)}
+                              className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                                active
+                                  ? 'bg-primary text-white border-primary'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {type}
+                            </button>
+                          );
+                        })}
+                      </>
+                    );
+                  })()}
+                </div>
               </div>
 
               <div>
@@ -304,6 +336,20 @@ export const CreateEditSegment = () => {
                   <option value="Yes">Yes (Listed Elsewhere)</option>
                   <option value="No">No</option>
                 </select>
+              </div>
+
+              <div className="flex items-center pt-5">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg px-3.5 py-2.5 w-full hover:bg-slate-100 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={Boolean((rules as any).openedOnly)}
+                    onChange={(e) => handleRuleChange('openedOnly' as any, e.target.checked as any)}
+                    className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary"
+                  />
+                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Opened Email Leads Only
+                  </span>
+                </label>
               </div>
 
             </div>

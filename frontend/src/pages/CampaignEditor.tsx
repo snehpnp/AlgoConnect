@@ -286,6 +286,7 @@ export const CampaignEditor = () => {
                 <select value={currentCampaign.status || 'ACTIVE'} onChange={(e) => setCurrentCampaign({ ...currentCampaign, status: e.target.value })} className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary">
                   <option value="DRAFT">Draft</option>
                   <option value="ACTIVE">Active</option>
+                  <option value="PAUSED">Paused (Queued)</option>
                   <option value="COMPLETED">Completed</option>
                 </select>
               </div>

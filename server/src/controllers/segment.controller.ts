@@ -34,9 +34,26 @@ export const previewSegment = asyncHandler(async (req: Request, res: Response) =
   // This is a basic implementation to be expanded upon based on rules structure.
   const whereClause: any = {};
   
-  if (rules.entityType && rules.entityType !== 'All') whereClause.type = rules.entityType;
+  if (rules.openedOnly) {
+    whereClause.messageSends = {
+      some: { status: { in: ['OPENED', 'CLICKED', 'REPLIED'] } },
+    };
+  }
+  if (rules.entityType && rules.entityType !== 'All') {
+    if (Array.isArray(rules.entityType)) {
+      if (rules.entityType.length > 0) whereClause.type = { in: rules.entityType };
+    } else {
+      whereClause.type = rules.entityType;
+    }
+  }
   if (rules.region && rules.region !== 'All') whereClause.state = { equals: rules.region, mode: 'insensitive' };
-  if (rules.city && rules.city !== 'All') whereClause.city = { equals: rules.city, mode: 'insensitive' };
+  if (rules.city && rules.city !== 'All') {
+    if (Array.isArray(rules.city)) {
+      if (rules.city.length > 0) whereClause.city = { in: rules.city, mode: 'insensitive' };
+    } else {
+      whereClause.city = { equals: rules.city, mode: 'insensitive' };
+    }
+  }
   if (rules.activityStatus && rules.activityStatus !== 'All') whereClause.verificationStatus = rules.activityStatus;
   
   if (rules.websiteStatus === 'NoWebsite') {
@@ -56,7 +73,11 @@ export const previewSegment = asyncHandler(async (req: Request, res: Response) =
   }
 
   if (rules.exchangeName && rules.exchangeName !== 'All') {
-    whereClause.exchangeName = rules.exchangeName;
+    if (Array.isArray(rules.exchangeName)) {
+      if (rules.exchangeName.length > 0) whereClause.exchangeName = { in: rules.exchangeName };
+    } else {
+      whereClause.exchangeName = rules.exchangeName;
+    }
   }
   
   if (rules.otherListings === 'Yes') {
@@ -99,9 +120,26 @@ export const getSegmentLeads = asyncHandler(async (req: Request, res: Response) 
   const rules = segment.rules as any || {};
   const whereClause: any = {};
   
-  if (rules.entityType && rules.entityType !== 'All') whereClause.type = rules.entityType;
+  if (rules.openedOnly) {
+    whereClause.messageSends = {
+      some: { status: { in: ['OPENED', 'CLICKED', 'REPLIED'] } },
+    };
+  }
+  if (rules.entityType && rules.entityType !== 'All') {
+    if (Array.isArray(rules.entityType)) {
+      if (rules.entityType.length > 0) whereClause.type = { in: rules.entityType };
+    } else {
+      whereClause.type = rules.entityType;
+    }
+  }
   if (rules.region && rules.region !== 'All') whereClause.state = { equals: rules.region, mode: 'insensitive' };
-  if (rules.city && rules.city !== 'All') whereClause.city = { equals: rules.city, mode: 'insensitive' };
+  if (rules.city && rules.city !== 'All') {
+    if (Array.isArray(rules.city)) {
+      if (rules.city.length > 0) whereClause.city = { in: rules.city, mode: 'insensitive' };
+    } else {
+      whereClause.city = { equals: rules.city, mode: 'insensitive' };
+    }
+  }
   if (rules.activityStatus && rules.activityStatus !== 'All') whereClause.verificationStatus = rules.activityStatus;
   
   if (rules.websiteStatus === 'NoWebsite') {
@@ -121,7 +159,11 @@ export const getSegmentLeads = asyncHandler(async (req: Request, res: Response) 
   }
   
   if (rules.exchangeName && rules.exchangeName !== 'All') {
-    whereClause.exchangeName = rules.exchangeName;
+    if (Array.isArray(rules.exchangeName)) {
+      if (rules.exchangeName.length > 0) whereClause.exchangeName = { in: rules.exchangeName };
+    } else {
+      whereClause.exchangeName = rules.exchangeName;
+    }
   }
   
   if (rules.otherListings === 'Yes') {

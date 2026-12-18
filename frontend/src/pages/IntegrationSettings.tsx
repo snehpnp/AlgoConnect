@@ -30,6 +30,8 @@ export const IntegrationSettings = () => {
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsTotal, setLogsTotal] = useState(0);
   const [logsPage, setLogsPage] = useState(1);
+  const [logsLimit, setLogsLimit] = useState(50);
+  const [showLimitLogModal, setShowLimitLogModal] = useState(false);
   const [logsTotalPages, setLogsTotalPages] = useState(1);
   const [filterChannel, setFilterChannel] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
@@ -103,7 +105,7 @@ export const IntegrationSettings = () => {
     }
   };
 
-  const fetchLogs = useCallback(async (page = 1, overrideChannel?: string) => {
+  const fetchLogs = useCallback(async (page = 1, overrideChannel?: string, overrideLimit?: number) => {
     try {
       setLogsLoading(true);
       const res = await settingsService.getMessageLogs({
@@ -113,7 +115,7 @@ export const IntegrationSettings = () => {
         dateTo: filterDateTo || undefined,
         search: filterSearch || undefined,
         page,
-        limit: 15,
+        limit: overrideLimit ?? logsLimit,
       });
       setLogs(res.data || []);
       setLogsTotal(res.total || 0);
@@ -232,9 +234,21 @@ export const IntegrationSettings = () => {
 
   return (
     <div className="w-full max-w-8xl mx-auto space-y-5 sm:space-y-8 pb-12 px-4 sm:px-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Integration Settings</h1>
-        <p className="text-slate-500 text-xs sm:text-sm mt-1">Manage credentials for Email, SMS, and WhatsApp communication channels.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Integration Settings</h1>
+          <p className="text-slate-500 text-xs sm:text-sm mt-1">Manage credentials for Email, SMS, and WhatsApp communication channels.</p>
+        </div>
+        {activeTab === 'EMAIL' && (
+          <button
+            type="button"
+            onClick={() => setShowLimitLogModal(true)}
+            className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 px-3.5 py-2 rounded-lg hover:bg-slate-50 shadow-sm transition-colors"
+          >
+            <History className="h-4 w-4 text-slate-500" />
+            <span>Email Limit Change Log</span>
+          </button>
+        )}
       </div>
 
       {/* Tabs — scrollable on mobile */}
@@ -780,7 +794,7 @@ export const IntegrationSettings = () => {
         </div>
 
         {/* Table — horizontal scroll on mobile */}
-        <div className="overflow-x-auto w-full" style={{ WebkitOverflowScrolling: 'touch' }}>
+        <div className="overflow-x-auto max-h-[920px] overflow-y-auto w-full" style={{ WebkitOverflowScrolling: 'touch' }}>
           <table className="w-full text-left text-sm" style={{ minWidth: '620px' }}>
             <thead>
               <tr className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100 bg-slate-50/50">
@@ -874,11 +888,29 @@ export const IntegrationSettings = () => {
         </div>
 
         {/* Pagination */}
-        {logsTotalPages > 1 && (
-          <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-t border-slate-100 bg-slate-50/30 gap-3">
-            <p className="text-[10px] sm:text-xs text-slate-500">
-              <strong>{logsPage}</strong>/<strong>{logsTotalPages}</strong> · {logsTotal} logs
-            </p>
+        {(logsTotal > 0 || logsTotalPages > 1) && (
+          <div className="flex flex-wrap items-center justify-between px-4 sm:px-6 py-3 border-t border-slate-100 bg-slate-50/30 gap-3">
+            <div className="flex items-center gap-3">
+              <p className="text-[10px] sm:text-xs text-slate-500">
+                <strong>{logsPage}</strong>/<strong>{logsTotalPages}</strong> · {logsTotal} logs
+              </p>
+              <select
+                value={logsLimit}
+                onChange={(e) => {
+                  const newLimit = Number(e.target.value);
+                  setLogsLimit(newLimit);
+                  setLogsPage(1);
+                  fetchLogs(1, undefined, newLimit);
+                }}
+                className="text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg px-2 py-1.5 outline-none focus:border-primary"
+              >
+                <option value={15}>15 / page</option>
+                <option value={50}>50 / page</option>
+                <option value={100}>100 / page</option>
+                <option value={500}>500 / page</option>
+                <option value={1000}>1000 / page</option>
+              </select>
+            </div>
             <div className="flex gap-2">
               <button
                 onClick={() => { const p = logsPage - 1; setLogsPage(p); fetchLogs(p); }}
@@ -898,9 +930,16 @@ export const IntegrationSettings = () => {
           </div>
         )}
       </div>
-      {/* ─── EMAIL LIMIT CHANGE LOG ─── */}
-      {activeTab === 'EMAIL' && (
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      {/* ─── EMAIL LIMIT CHANGE LOG MODAL ─── */}
+      {showLimitLogModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+          onClick={() => setShowLimitLogModal(false)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
           <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 bg-slate-50/60">
             <div className="flex items-center gap-2">
               <History className="h-4 w-4 sm:h-5 sm:w-5 text-slate-500 shrink-0" />
@@ -978,6 +1017,16 @@ export const IntegrationSettings = () => {
               </table>
             </div>
           )}
+            <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/50 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowLimitLogModal(false)}
+                className="px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
