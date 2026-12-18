@@ -57,6 +57,33 @@ export const startCampaignRunner = () => {
 
 
       for (const campaign of activeCampaigns) {
+        // Send 1st copy to owner's email if configured and not yet sent
+        const sched = (campaign.schedule as any) || {};
+        if (sched.testFirstEmail && !sched.testFirstEmailSent && campaign.type === 'EMAIL' && campaign.emailTemplate) {
+          try {
+            const { sendEmail } = require('../utils/email');
+            const { getEmailSenderId } = require('../controllers/settings.controller');
+            const sender = await getEmailSenderId();
+            const attachments = Array.isArray((campaign.emailTemplate.designJson as any)?.attachments)
+              ? (campaign.emailTemplate.designJson as any).attachments
+              : undefined;
+            await sendEmail({
+              from: `"Deepmind Infotech" <${sender}>`,
+              to: sched.testFirstEmail,
+              subject: campaign.emailTemplate.subject || campaign.name,
+              html: campaign.emailTemplate.content,
+              attachments,
+              messageId: `first-copy-${campaign.id}-${Date.now()}@algoconnect.local`,
+            });
+            await prisma.campaign.update({
+              where: { id: campaign.id },
+              data: { schedule: { ...sched, testFirstEmailSent: true } },
+            });
+            console.log(`[CampaignRunner] Sent 1st copy of Campaign #${campaign.id} to ${sched.testFirstEmail}`);
+          } catch (err) {
+            console.error(`[CampaignRunner] Failed to send 1st copy to ${sched.testFirstEmail}:`, err);
+          }
+        }
         const channels = campaign.channels as string[] || [];
         if (channels.length === 0) continue;
 

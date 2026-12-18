@@ -155,3 +155,10 @@ Distributed under the MIT License. See `LICENSE` for more information.
 <div align="center">
   <b>Built with ❤️ by the AlgoConnect Team</b>
 </div>
+
+
+# Pehle preview dekhne ke liye (no DB change):
+npx ts-node scripts/separate-common-websites.ts --dry-run
+
+# Actual update karne ke liye:
+npx ts-node scripts/separate-common-websites.ts

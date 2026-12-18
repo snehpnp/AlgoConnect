@@ -291,6 +291,28 @@ export const CampaignEditor = () => {
                 </select>
               </div>
 
+              <div className="md:col-span-2">
+                <label className="mb-1 block text-sm font-semibold text-[#0F172A]">
+                  My Email (Optional — 1st Email Copy Before Clients)
+                </label>
+                <input
+                  type="email"
+                  value={(currentCampaign as any).schedule?.testFirstEmail || ''}
+                  onChange={(e) =>
+                    setCurrentCampaign({
+                      ...currentCampaign,
+                      schedule: {
+                        ...((currentCampaign as any).schedule || {}),
+                        testFirstEmail: e.target.value,
+                        testFirstEmailSent: false,
+                      },
+                    } as any)
+                  }
+                  placeholder="e.g. yourname@company.com (receives 1st email when campaign starts)"
+                  className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+              </div>
+
               {/* ---------------- Audience ---------------- */}
               <div className="md:col-span-2 pt-6 border-t border-gray-100">
                 <div className="mb-4">
