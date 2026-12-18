@@ -142,14 +142,7 @@ export const IntegrationSettings = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterChannel, filterStatus, filterDateFrom, filterDateTo, filterSearch]);
 
-  const handleClearFilters = () => {
-    setFilterChannel('ALL');
-    setFilterStatus('ALL');
-    setFilterDateFrom('');
-    setFilterDateTo('');
-    setFilterSearch('');
-    setTimeout(() => fetchLogs(1), 50);
-  };
+
 
   const handleSave = async (type: string) => {
     try {
