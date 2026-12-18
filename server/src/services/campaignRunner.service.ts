@@ -294,12 +294,26 @@ export const startCampaignRunner = () => {
               where: { id: campaign.id },
               data: { status: 'PAUSED' }
             });
+            await prisma.activityLog.create({
+              data: {
+                userId: 1,
+                action: 'CAMPAIGN_PAUSED_ERROR',
+                details: `Campaign #${campaign.id} (${campaign.name}) auto-paused (${failedCount} failed, 0 sent). Will auto-resume in 1 hour.`
+              }
+            }).catch(() => {});
             console.log(`[CampaignRunner] Campaign #${campaign.id} (${campaign.name}) paused (${failedCount} failed, 0 sent). Will auto-resume in 1 hour.`);
             setTimeout(async () => {
               try {
                 const current = await prisma.campaign.findUnique({ where: { id: campaign.id }, select: { status: true } });
                 if (current?.status === 'PAUSED') {
                   await prisma.campaign.update({ where: { id: campaign.id }, data: { status: 'ACTIVE' } });
+                  await prisma.activityLog.create({
+                    data: {
+                      userId: 1,
+                      action: 'CAMPAIGN_AUTO_RESUMED',
+                      details: `Campaign #${campaign.id} (${campaign.name}) auto-resumed after 1 hour cooldown.`
+                    }
+                  }).catch(() => {});
                   console.log(`[CampaignRunner] Auto-resumed Campaign #${campaign.id} after 1 hour cooldown.`);
                 }
               } catch (e) {
@@ -316,6 +330,13 @@ export const startCampaignRunner = () => {
               where: { campaignId: campaign.id, status: 'PENDING' },
               data: { status: 'COMPLETED' }
             });
+            await prisma.activityLog.create({
+              data: {
+                userId: 1,
+                action: 'CAMPAIGN_COMPLETED',
+                details: `Campaign #${campaign.id} (${campaign.name}) completed.`
+              }
+            }).catch(() => {});
 
             // Auto-activate the next PAUSED campaign in queue if no other campaign is ACTIVE
             const remainingActive = await prisma.campaign.count({ where: { status: 'ACTIVE' } });
@@ -329,6 +350,13 @@ export const startCampaignRunner = () => {
                   where: { id: nextPaused.id },
                   data: { status: 'ACTIVE' }
                 });
+                await prisma.activityLog.create({
+                  data: {
+                    userId: 1,
+                    action: 'CAMPAIGN_AUTO_STARTED',
+                    details: `Campaign #${nextPaused.id} (${nextPaused.name}) auto-started from PAUSED queue after #${campaign.id} completed.`
+                  }
+                }).catch(() => {});
                 console.log(`[CampaignRunner] Auto-activated queued PAUSED campaign #${nextPaused.id} (${nextPaused.name})`);
               }
             }
