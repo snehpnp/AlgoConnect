@@ -272,32 +272,67 @@ export const startCampaignRunner = () => {
         });
 
         if (pendingCount === 0) {
-          await prisma.campaign.update({
-            where: { id: campaign.id },
-            data: { status: 'COMPLETED' }
-          });
-          
-          await prisma.campaignRun.updateMany({
-            where: { campaignId: campaign.id, status: 'PENDING' },
-            data: { status: 'COMPLETED' }
-          });
+          const [sentCount, failedCount] = await Promise.all([
+            prisma.messageSend.count({
+              where: {
+                campaignId: campaign.id,
+                campaignRunId: campaign.runs?.[0]?.id || undefined,
+                status: { in: ['SENT', 'DELIVERED', 'OPENED', 'CLICKED', 'REPLIED'] }
+              }
+            }),
+            prisma.messageSend.count({
+              where: {
+                campaignId: campaign.id,
+                campaignRunId: campaign.runs?.[0]?.id || undefined,
+                status: 'FAILED'
+              }
+            })
+          ]);
 
-          // Auto-activate the next PAUSED campaign in queue if no other campaign is ACTIVE
-          const remainingActive = await prisma.campaign.count({ where: { status: 'ACTIVE' } });
-          if (remainingActive === 0) {
-            const nextPaused = await prisma.campaign.findFirst({
-              where: { status: 'PAUSED' },
-              orderBy: { updatedAt: 'asc' }
+          if (sentCount === 0 && failedCount > 0) {
+            await prisma.campaign.update({
+              where: { id: campaign.id },
+              data: { status: 'PAUSED' }
             });
-            if (nextPaused) {
-              await prisma.campaign.update({
-                where: { id: nextPaused.id },
-                data: { status: 'ACTIVE' }
+            console.log(`[CampaignRunner] Campaign #${campaign.id} (${campaign.name}) paused (${failedCount} failed, 0 sent). Will auto-resume in 1 hour.`);
+            setTimeout(async () => {
+              try {
+                const current = await prisma.campaign.findUnique({ where: { id: campaign.id }, select: { status: true } });
+                if (current?.status === 'PAUSED') {
+                  await prisma.campaign.update({ where: { id: campaign.id }, data: { status: 'ACTIVE' } });
+                  console.log(`[CampaignRunner] Auto-resumed Campaign #${campaign.id} after 1 hour cooldown.`);
+                }
+              } catch (e) {
+                console.error(`[CampaignRunner] Failed to auto-resume Campaign #${campaign.id}:`, e);
+              }
+            }, 60 * 60 * 1000);
+          } else {
+            await prisma.campaign.update({
+              where: { id: campaign.id },
+              data: { status: 'COMPLETED' }
+            });
+
+            await prisma.campaignRun.updateMany({
+              where: { campaignId: campaign.id, status: 'PENDING' },
+              data: { status: 'COMPLETED' }
+            });
+
+            // Auto-activate the next PAUSED campaign in queue if no other campaign is ACTIVE
+            const remainingActive = await prisma.campaign.count({ where: { status: 'ACTIVE' } });
+            if (remainingActive === 0) {
+              const nextPaused = await prisma.campaign.findFirst({
+                where: { status: 'PAUSED' },
+                orderBy: { updatedAt: 'asc' }
               });
-              console.log(`[CampaignRunner] Auto-activated queued PAUSED campaign #${nextPaused.id} (${nextPaused.name})`);
+              if (nextPaused) {
+                await prisma.campaign.update({
+                  where: { id: nextPaused.id },
+                  data: { status: 'ACTIVE' }
+                });
+                console.log(`[CampaignRunner] Auto-activated queued PAUSED campaign #${nextPaused.id} (${nextPaused.name})`);
+              }
             }
           }
-         
         }
       }
 

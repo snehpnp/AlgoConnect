@@ -17,6 +17,15 @@ export interface SendMessageOptions {
   messageSendId?: number; // pass existing ID if retrying a PENDING message
 }
 
+let emailCooldownUntil = 0;
+
+const getNextHourTimestamp = (): number => {
+  const next = new Date();
+  next.setMinutes(0, 0, 0);
+  next.setHours(next.getHours() + 1);
+  return next.getTime();
+};
+
 export const messagingGateway = {
   async sendMessage(options: SendMessageOptions) {
 
@@ -93,6 +102,11 @@ export const messagingGateway = {
 
       // 2. Dispatch real message if channel is EMAIL
       if (options.channel === 'EMAIL') {
+        if (Date.now() < emailCooldownUntil) {
+          const err: any = new Error('Hourly SMTP rate limit cooldown active until next hour');
+          err.statusCode = 429;
+          throw err;
+        }
         const sysBackendUrl = await getSystemSetting('BACKEND_URL');
         const backendUrl = sysBackendUrl || 'http://localhost:7700';
         
@@ -188,7 +202,20 @@ export const messagingGateway = {
       return { success: true, messageId: sentEvent.id };
 
     } catch (error: any) {
-      const isLimitError = error.statusCode === 429 || (error.message && error.message.toLowerCase().includes('limit'));
+      const errMsg = (error.message || '').toLowerCase();
+      const isLimitError =
+        error.statusCode === 429 ||
+        errMsg.includes('limit') ||
+        errMsg.includes('451') ||
+        errMsg.includes('4.9.5') ||
+        errMsg.includes('too many messages') ||
+        errMsg.includes('try later') ||
+        errMsg.includes('quota');
+
+      if (isLimitError && options.channel === 'EMAIL' && Date.now() >= emailCooldownUntil) {
+        emailCooldownUntil = getNextHourTimestamp();
+        console.warn(`[MessagingGateway] SMTP rate limit hit. Pausing EMAIL sending until ${new Date(emailCooldownUntil).toLocaleTimeString()}`);
+      }
       
       if (!isLimitError) {
         console.error(`[MessagingGateway] Failed to send ${options.channel}:`, error);

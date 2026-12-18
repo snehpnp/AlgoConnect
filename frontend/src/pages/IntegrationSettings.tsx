@@ -133,6 +133,15 @@ export const IntegrationSettings = () => {
     fetchLogs(1);
   };
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLogsPage(1);
+      fetchLogs(1);
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterChannel, filterStatus, filterDateFrom, filterDateTo, filterSearch]);
+
   const handleClearFilters = () => {
     setFilterChannel('ALL');
     setFilterStatus('ALL');
@@ -776,21 +785,7 @@ export const IntegrationSettings = () => {
             </div>
           </div>
 
-          {/* Action buttons — full width on mobile */}
-          <div className="flex gap-2">
-            <button
-              onClick={handleClearFilters}
-              className="flex-1 sm:flex-none text-sm font-semibold text-slate-500 hover:text-slate-800 border border-slate-200 px-4 py-2 rounded-lg hover:bg-slate-100 transition-colors min-h-[40px]"
-            >
-              Clear
-            </button>
-            <button
-              onClick={handleApplyFilters}
-              className="flex-1 sm:flex-none text-sm font-semibold text-white bg-primary hover:bg-blue-600 px-4 py-2 rounded-lg transition-colors min-h-[40px]"
-            >
-              Apply Filters
-            </button>
-          </div>
+
         </div>
 
         {/* Table — horizontal scroll on mobile */}
@@ -798,6 +793,7 @@ export const IntegrationSettings = () => {
           <table className="w-full text-left text-sm" style={{ minWidth: '620px' }}>
             <thead>
               <tr className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100 bg-slate-50/50">
+                <th className="px-4 py-3">S. No.</th>
                 <th className="px-6 py-3">Date & Time</th>
                 <th className="px-4 py-3">Channel</th>
                 <th className="px-4 py-3">Status</th>
@@ -823,8 +819,9 @@ export const IntegrationSettings = () => {
                   </td>
                 </tr>
               ) : (
-                logs.map((log) => (
+                logs.map((log, idx) => (
                   <tr key={log.id} className="border-b border-slate-50 hover:bg-slate-50/60 transition-colors">
+                    <td className="px-4 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">{(logsPage - 1) * logsLimit + idx + 1}</td>
                     <td className="px-6 py-3 text-xs text-slate-500 whitespace-nowrap">
                       {new Date(log.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
                       <br />
@@ -972,7 +969,8 @@ export const IntegrationSettings = () => {
               <table className="w-full text-left text-sm" style={{ minWidth: '680px' }}>
                 <thead>
                   <tr className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100 bg-slate-50/50">
-                    <th className="px-6 py-3">Date & Time</th>
+                    <th className="px-4 py-3">S. No.</th>
+                <th className="px-6 py-3">Date & Time</th>
                     <th className="px-4 py-3">Changed By</th>
                     <th className="px-4 py-3">Previous Config</th>
                     <th className="px-4 py-3">New Config</th>
