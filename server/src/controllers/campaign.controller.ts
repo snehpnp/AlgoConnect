@@ -178,10 +178,26 @@ export const isLeadInSegment = (lead: any, rules: any): boolean => {
     }
   }
   if (rules.region && rules.region !== 'All') {
-    if (!lead.state || lead.state.toLowerCase() !== rules.region.toLowerCase()) return false;
+    if (Array.isArray(rules.region)) {
+      if (rules.region.length > 0) {
+        if (!lead.state || !rules.region.some((r: any) => typeof r === 'string' && r.toLowerCase() === lead.state.toLowerCase())) {
+          return false;
+        }
+      }
+    } else if (typeof rules.region === 'string') {
+      if (!lead.state || lead.state.toLowerCase() !== rules.region.toLowerCase()) return false;
+    }
   }
   if (rules.city && rules.city !== 'All') {
-    if (!lead.city || lead.city.toLowerCase() !== rules.city.toLowerCase()) return false;
+    if (Array.isArray(rules.city)) {
+      if (rules.city.length > 0) {
+        if (!lead.city || !rules.city.some((c: any) => typeof c === 'string' && c.toLowerCase() === lead.city.toLowerCase())) {
+          return false;
+        }
+      }
+    } else if (typeof rules.city === 'string') {
+      if (!lead.city || lead.city.toLowerCase() !== rules.city.toLowerCase()) return false;
+    }
   }
   if (rules.activityStatus && rules.activityStatus !== 'All') {
     if (lead.verificationStatus !== rules.activityStatus) return false;
@@ -236,24 +252,6 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
           sellsAlgoTrading: true,
           exchangeName: true,
           otherListings: true,
-          messageSends: {
-            where: { 
-              campaignId,
-              ...(runId ? { campaignRunId: runId } : {})
-            },
-            orderBy: { createdAt: 'desc' },
-            take: 1,
-            include: {
-              events: {
-                orderBy: { createdAt: 'desc' },
-                take: 1,
-              },
-              replies: {
-                orderBy: { receivedAt: 'desc' },
-                take: 1
-              }
-            }
-          }
         }
       }
     }
@@ -263,8 +261,34 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
     throw new Error('Campaign not found');
   }
 
+  const latestMessageSends = await prisma.messageSend.findMany({
+    where: {
+      campaignId,
+      ...(runId ? { campaignRunId: runId } : {})
+    },
+    orderBy: { createdAt: 'desc' },
+    distinct: ['leadId'],
+    include: {
+      events: {
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+      },
+      replies: {
+        orderBy: { receivedAt: 'desc' },
+        take: 1
+      }
+    }
+  });
+
+  const messageSendByLeadId = new Map<number, (typeof latestMessageSends)[number]>();
+  for (const ms of latestMessageSends) {
+    if (ms.leadId != null) {
+      messageSendByLeadId.set(ms.leadId, ms);
+    }
+  }
+
   const formattedLeads = campaign.leads.map(lead => {
-    const lastMessageSend = lead.messageSends[0];
+    const lastMessageSend = messageSendByLeadId.get(lead.id);
     const lastEvent = lastMessageSend?.events[0];
     let latestReply: any = lastMessageSend?.replies?.[0] || null;
     
@@ -343,13 +367,21 @@ export const createCampaign = asyncHandler(async (req: Request, res: Response) =
     throw new Error('Name and type are required');
   }
 
+  let parsedSchedule: Date | null = null;
+  if (schedule) {
+    const d = new Date(schedule);
+    if (!isNaN(d.getTime())) {
+      parsedSchedule = d;
+    }
+  }
+
   const data: any = { 
     name, 
     description,
     type, 
     channels,
     status: status || 'DRAFT',
-    schedule: schedule ? new Date(schedule) : null,
+    schedule: parsedSchedule,
     emailTemplateId: emailTemplateId ? parseInt(emailTemplateId) : null,
     whatsappTemplateId: whatsappTemplateId ? parseInt(whatsappTemplateId) : null,
     smsTemplateId: smsTemplateId ? parseInt(smsTemplateId) : null
