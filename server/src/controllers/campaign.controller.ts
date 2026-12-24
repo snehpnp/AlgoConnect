@@ -261,29 +261,53 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
     throw new Error('Campaign not found');
   }
 
-  const latestMessageSends = await prisma.messageSend.findMany({
-    where: {
-      campaignId,
-      ...(runId ? { campaignRunId: runId } : {})
-    },
-    orderBy: { createdAt: 'desc' },
-    distinct: ['leadId'],
-    include: {
-      events: {
-        orderBy: { createdAt: 'desc' },
-        take: 1,
-      },
-      replies: {
-        orderBy: { receivedAt: 'desc' },
-        take: 1
-      }
-    }
-  });
+  const leadIds = campaign.leads.map(l => l.id);
+  const messageSendByLeadId = new Map<number, any>();
+  const CHUNK_SIZE = 500;
 
-  const messageSendByLeadId = new Map<number, (typeof latestMessageSends)[number]>();
-  for (const ms of latestMessageSends) {
-    if (ms.leadId != null) {
-      messageSendByLeadId.set(ms.leadId, ms);
+  for (let i = 0; i < leadIds.length; i += CHUNK_SIZE) {
+    const chunk = leadIds.slice(i, i + CHUNK_SIZE);
+    const chunkSends = await prisma.messageSend.findMany({
+      where: {
+        campaignId,
+        leadId: { in: chunk },
+        ...(runId ? { campaignRunId: runId } : {})
+      },
+      orderBy: { createdAt: 'desc' },
+      distinct: ['leadId'],
+      select: {
+        id: true,
+        leadId: true,
+        status: true,
+        sentAt: true,
+        openedAt: true,
+        createdAt: true,
+        failureReason: true,
+        events: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: {
+            eventType: true,
+            metadataJson: true,
+            createdAt: true,
+          }
+        },
+        replies: {
+          orderBy: { receivedAt: 'desc' },
+          take: 1,
+          select: {
+            subject: true,
+            body: true,
+            receivedAt: true,
+          }
+        }
+      }
+    });
+
+    for (const ms of chunkSends) {
+      if (ms.leadId != null) {
+        messageSendByLeadId.set(ms.leadId, ms);
+      }
     }
   }
 
