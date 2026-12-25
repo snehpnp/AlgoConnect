@@ -19,7 +19,7 @@ PG_RESTORE = os.path.join(PG_BIN, "pg_restore.exe")
 # ======================================================
 LOCAL = {
     "host": "localhost",
-    "port": "5432",
+    "port": "5433",
     "db": "algoconnect",
     "user": "postgres",
     "password": "123456"
