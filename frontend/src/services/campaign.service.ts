@@ -19,6 +19,7 @@ export interface Campaign {
   whatsappTemplateId?: number | null;
   smsTemplateId?: number | null;
   leads?: { id: number; name: string; email?: string | null; phone?: string | null }[];
+  manualLeads?: { id: number; name: string; email?: string | null; phone?: string | null }[];
   _count?: { leads: number };
 }
 
@@ -67,8 +68,14 @@ export const campaignService = {
     return response.data;
   },
 
-  getCampaignConnectedLeads: async (id: number): Promise<{ data: any[] }> => {
-    const response = await apiClient.get<{ data: any[] }>(`/campaigns/${id}/connected-leads`);
+  getCampaignConnectedLeads: async (id: number, runId?: number): Promise<{ data: any[], runs?: any[] }> => {
+    const url = runId ? `/campaigns/${id}/connected-leads?runId=${runId}` : `/campaigns/${id}/connected-leads`;
+    const response = await apiClient.get<{ data: any[], runs?: any[] }>(url);
+    return response.data;
+  },
+
+  resendCampaign: async (id: number): Promise<{ data: any, message?: string }> => {
+    const response = await apiClient.post<{ data: any, message?: string }>(`/campaigns/${id}/resend`);
     return response.data;
   },
 
@@ -94,6 +101,11 @@ export const campaignService = {
 
   toggleEngineStatus: async (isRunning: boolean): Promise<{ data: { isRunning: boolean } }> => {
     const response = await apiClient.post<{ data: { isRunning: boolean } }>('/campaigns/engine/toggle', { isRunning });
+    return response.data;
+  },
+
+  getCampaignActivityLogs: async (id: number): Promise<{ data: any[] }> => {
+    const response = await apiClient.get<{ data: any[] }>(`/campaigns/${id}/activity-logs`);
     return response.data;
   }
 };

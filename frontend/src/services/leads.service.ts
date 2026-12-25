@@ -48,7 +48,10 @@ export interface Lead {
   companySizeEstimate?: string | null;
   enrichmentNotes?: string | null;
   logoUrl?: string | null;
+  scrapedEmail?: string | null;
+  scrapedPhone?: string | null;
   otherListings?: string | null;
+  messageSends?: Array<{ status: string; channel: string; createdAt: string }>;
 }
 
 export const getUnifiedStatus = (lead: Lead): string => {
@@ -92,7 +95,7 @@ export interface ImportLeadsResponse {
 }
 
 export const leadsService = {
-  getLeads: async (params?: { page?: number; limit?: number; search?: string; salesStage?: string; verificationStatus?: string; engagementStatus?: string; consentStatus?: string; unifiedStatus?: string; bounced?: string; type?: string; sortBy?: string; order?: 'asc' | 'desc'; state?: string; city?: string; websiteStatus?: string; sellsAlgoTrading?: string; exchangeName?: string; otherListings?: string; }): Promise<GetLeadsResponse> => {
+  getLeads: async (params?: { page?: number; limit?: number; search?: string; salesStage?: string; verificationStatus?: string; engagementStatus?: string; consentStatus?: string; unifiedStatus?: string; type?: string; sortBy?: string; order?: 'asc' | 'desc'; state?: string; city?: string; dataFilter?: string; sellsAlgoTrading?: string; exchangeName?: string; otherListings?: string; campaignStatus?: string; }): Promise<GetLeadsResponse> => {
     const response = await apiClient.get<GetLeadsResponse>('/leads', { params });
     return response.data;
   },
@@ -138,6 +141,11 @@ export const leadsService = {
     return response.data.data;
   },
 
+  checkExistingRegNos: async (regNos: string[]): Promise<string[]> => {
+    const response = await apiClient.post<{ existing: string[] }>('/leads/check-existing-reg', { regNos });
+    return response.data.existing;
+  },
+
   deleteLead: async (id: number): Promise<void> => {
     await apiClient.delete(`/leads/${id}`);
   },
@@ -157,7 +165,7 @@ export const leadsService = {
     return res.data;
   },
 
-  rescrapeBouncedLeads: async (leadIds?: number[]): Promise<{
+  rescrapeBouncedLeads: async (leadIds?: number[], type: 'bounced' | 'failed' = 'bounced'): Promise<{
     message: string;
     data: {
       totalBounced: number;
@@ -172,7 +180,27 @@ export const leadsService = {
       }>;
     };
   }> => {
-    const res = await apiClient.post('/leads/rescrape-bounced', { leadIds });
+    const res = await apiClient.post('/leads/rescrape-bounced', { leadIds, type }, { timeout: 0 });
+    return res.data;
+  },
+
+  scrapeLead: async (id: number, mode: 'email' | 'phone' | 'both' = 'both'): Promise<{
+    message: string;
+    data: Lead;
+    emailFound: string | null;
+    phoneFound: string | null;
+    websiteFound?: string | null;
+    allEmailsFound?: string[];
+    allPhonesFound?: string[];
+    skippedEmails?: string[];
+    skippedPhones?: string[];
+  }> => {
+    const res = await apiClient.post(`/leads/${id}/scrape`, { mode }, { timeout: 60000 });
+    return res.data;
+  },
+
+  bulkFindWebsites: async (leadIds: number[]): Promise<{ message: string, foundCount: number }> => {
+    const res = await apiClient.post('/leads/bulk-find-websites', { leadIds }, { timeout: 0 });
     return res.data;
   },
 };

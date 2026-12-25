@@ -10,7 +10,10 @@ import {
   Mail,
   UserPlus,
   RefreshCw,
-  Info
+  Info,
+  BarChart3,
+  TrendingUp,
+  Server
 } from 'lucide-react';
 import { useNotifications } from '../context/NotificationContext';
 
@@ -48,6 +51,7 @@ export const Header: React.FC<HeaderProps> = ({ setIsSidebarOpen, isSidebarColla
   if (!user) return null;
 
   return (
+    
     <header className={`fixed top-0 right-0 left-0 ${isSidebarCollapsed ? 'lg:left-[80px]' : 'lg:left-[240px]'} z-30 flex h-14 sm:h-16 items-center justify-between border-b border-white/60 bg-white/70 backdrop-blur-xl px-3 sm:px-6 shadow-sm transition-all duration-300`}>
       <div className="flex items-center gap-2 sm:gap-6 flex-1 min-w-0">
         <button
@@ -213,15 +217,48 @@ export const Header: React.FC<HeaderProps> = ({ setIsSidebarOpen, isSidebarColla
                     <span>My Profile</span>
                   </button>
                   {user.role === 'System Admin' && (
+                    <>
+                      <button
+                        onClick={() => {
+                          setDropdownOpen(false);
+                          navigate('/settings/integrations');
+                        }}
+                        className="flex w-full items-center gap-2.5 hover:bg-blue-50/50 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 hover:text-blue-700 min-h-[44px] transition-colors"
+                      >
+                        <Settings className="h-4 w-4 shrink-0" />
+                        <span>Integrations</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          setDropdownOpen(false);
+                          navigate('/admin/system-settings');
+                        }}
+                        className="flex w-full items-center gap-2.5 hover:bg-blue-50/50 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 hover:text-blue-700 min-h-[44px] transition-colors"
+                      >
+                        <Server className="h-4 w-4 shrink-0" />
+                        <span>System Settings</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {/* Reports & Lead Management — quick access */}
+                <div className="border-t border-slate-200/50 py-1">
+                  <p className="px-3.5 pt-1 pb-1 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Quick Access</p>
+                  <button
+                    onClick={() => { setDropdownOpen(false); navigate('/lead-management'); }}
+                    className="flex w-full items-center gap-2.5 hover:bg-blue-50/50 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 hover:text-blue-700 min-h-[44px] transition-colors"
+                  >
+                    <TrendingUp className="h-4 w-4 shrink-0 text-blue-500" />
+                    <span>Lead Management</span>
+                  </button>
+                  {['System Admin', 'Growth Operator', 'Compliance Admin'].includes(user.role) && (
                     <button
-                      onClick={() => {
-                        setDropdownOpen(false);
-                        navigate('/settings/integrations');
-                      }}
+                      onClick={() => { setDropdownOpen(false); navigate('/reports'); }}
                       className="flex w-full items-center gap-2.5 hover:bg-blue-50/50 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 hover:text-blue-700 min-h-[44px] transition-colors"
                     >
-                      <Settings className="h-4 w-4 shrink-0" />
-                      <span>Integrations</span>
+                      <BarChart3 className="h-4 w-4 shrink-0 text-violet-500" />
+                      <span>Reports</span>
                     </button>
                   )}
                 </div>
@@ -244,5 +281,6 @@ export const Header: React.FC<HeaderProps> = ({ setIsSidebarOpen, isSidebarColla
         </div>
       </div>
     </header>
+    
   );
 };

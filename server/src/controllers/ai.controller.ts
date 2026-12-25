@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler';
 import Groq from 'groq-sdk';
+import { getSystemSetting } from './settings.controller';
 
 export const generateTemplate = asyncHandler(async (req: Request, res: Response) => {
   const { topic, channelType } = req.body;
@@ -9,7 +10,7 @@ export const generateTemplate = asyncHandler(async (req: Request, res: Response)
     throw Object.assign(new Error('Please provide a topic'), { statusCode: 400 });
   }
 
-  const apiKey = process.env.GROQ_API_KEY;
+  const apiKey = await getSystemSetting('GROQ_API_KEY');
   if (!apiKey) {
     throw Object.assign(new Error('Groq API Key is not configured'), { statusCode: 500 });
   }

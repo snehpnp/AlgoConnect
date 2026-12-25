@@ -20,6 +20,7 @@ interface Lead360DrawerProps {
   onClose: () => void;
   lead: Lead | null;
   onEdit: (lead: Lead) => void;
+  onLeadUpdated?: (lead: Lead) => void;
 }
 
 const formatDate = (dateString?: string) => {
@@ -46,10 +47,17 @@ const parseEmailBody = (body: string) => {
   // Optional: Also remove any trailing lines that start with ">"
   let cleanText = parts[0].trim();
   cleanText = cleanText.split('\n').filter(line => !line.trim().startsWith('>')).join('\n');
+  
+  // Strip out tracking pixel to prevent false opens when previewing
+  cleanText = cleanText.replace(/<img[^>]*api\/track\/open[^>]*>/gi, '');
+  
   return cleanText.trim();
 };
 
-export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerProps) => {
+export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit, onLeadUpdated }: Lead360DrawerProps) => {
+  const applyLeadUpdate = (updated: Lead) => {
+    onLeadUpdated?.(updated);
+  };
   const [activeTab, setActiveTab] = useState<'data' | 'timeline' | 'notes' | 'emails' | 'whatsapp'>('data');
   const [dataView, setDataView] = useState<'sebi' | 'scraped' | 'all'>('sebi');
   const [logs, setLogs] = useState<any[]>([]);
@@ -78,17 +86,43 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
   // Email Replies & History state
   const [emailReplies, setEmailReplies] = useState<any[]>([]);
   const [isDirectMailOpen, setIsDirectMailOpen] = useState(false);
+  const [expandedEmailIds, setExpandedEmailIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     usersService.getUsers().then(res => setTeamMembers(res.data)).catch(console.error);
   }, []);
+
+  const [isScrapingContactInfo, setIsScrapingContactInfo] = useState(false);
+  const handleScrapeContactInfo = async () => {
+    if (!lead) return;
+    setIsScrapingContactInfo(true);
+    const toastId = toast.loading('Scraping this lead for website, email and phone...');
+    try {
+      const response = await leadsService.scrapeLead(lead.id);
+      toast.dismiss(toastId);
+
+      if (response.data) applyLeadUpdate(response.data);
+      setDataView('scraped');
+
+      if (response.emailFound || response.phoneFound || response.websiteFound) {
+        toast.success(response.message || 'Scraping successful.');
+      } else {
+        toast.error(response.message || 'No new contact info found.');
+      }
+    } catch (err: any) {
+      toast.dismiss(toastId);
+      toast.error(err.response?.data?.message || err.message || 'Failed to scrape contact info');
+    } finally {
+      setIsScrapingContactInfo(false);
+    }
+  };
 
   const updateStatus = async (newStatus: string) => {
     if (!lead) return;
     setIsUpdatingStatus(true);
     try {
       const updatedLead = await leadsService.updateLead(lead.id, { status: newStatus });
-      onEdit(updatedLead);
+      applyLeadUpdate(updatedLead);
     } catch (error) {
       console.error('Failed to update status', error);
     } finally {
@@ -103,7 +137,7 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
       const res = await leadsService.updateLead(lead!.id, { userId: newUserId } as any);
       toast.success('Lead assigned successfully');
       // Opt: update local lead state or trigger onEdit
-      onEdit((res as any).data || res);
+      applyLeadUpdate((res as any).data || res);
     } catch (err) {
       console.error(err);
       toast.error('Failed to assign lead');
@@ -174,7 +208,7 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
         nextFollowUpAt: followUpDate || null,
         followUpNotes: followUpNote
       });
-      onEdit({ ...lead, ...res.data.data } as any);
+      applyLeadUpdate({ ...lead, ...res.data.data } as any);
       toast.success('Follow-up saved!');
       setShowFollowUpForm(false);
     } catch {
@@ -192,7 +226,7 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
         nextFollowUpAt: null,
         followUpNotes: ''
       });
-      onEdit({ ...lead, ...res.data.data } as any);
+      applyLeadUpdate({ ...lead, ...res.data.data } as any);
       toast.success('Follow-up cleared!');
       setShowFollowUpForm(false);
       setFollowUpDate('');
@@ -231,7 +265,7 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
       setCallOutcome('Interested');
 
       // we need to notify parent to refetch
-      onEdit({ ...lead, salesStage: callOutcome === 'Interested' ? 'Contacted' : lead.salesStage } as any);
+      applyLeadUpdate({ ...lead, salesStage: callOutcome === 'Interested' ? 'Contacted' : lead.salesStage } as any);
 
     } catch (err) {
       toast.error('Failed to log call');
@@ -248,7 +282,7 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full sm:w-[500px] md:w-[600px] max-w-2xl flex-col bg-slate-50/95 backdrop-blur-xl shadow-premium border-l border-white/50 transition-transform duration-300"
+        className="flex h-full w-full sm:w-[500px] md:w-[700px] lg:w-[850px] max-w-5xl flex-col bg-slate-50/95 backdrop-blur-xl shadow-premium border-l border-white/50 transition-transform duration-300"
         onClick={(e) => e.stopPropagation()}
       >
 
@@ -362,6 +396,14 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
               className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 text-purple-600 hover:bg-purple-100 rounded-lg text-xs font-bold transition-colors"
             >
               <PhoneCall className="h-3.5 w-3.5" /> Log Call
+            </button>
+            <button
+              onClick={handleScrapeContactInfo}
+              disabled={isScrapingContactInfo}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-lg text-xs font-bold transition-colors disabled:opacity-50"
+            >
+              {isScrapingContactInfo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
+              Scrape Data
             </button>
           </div>
 
@@ -707,11 +749,6 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
                                   </span>
                                 )}
 
-                                {isOutbound && item.openedAt && (
-                                  <span className="text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                                    👁️ Seen: {new Date(item.openedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                                  </span>
-                                )}
                               </div>
 
                               <h4 className="text-sm font-bold text-slate-800 mt-2">
@@ -720,32 +757,65 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
                               {!isOutbound && item.fromEmail && (
                                 <p className="text-xs text-slate-500 font-medium">From: {item.fromEmail}</p>
                               )}
+                              {isOutbound && (
+                                <div className="mt-1.5 flex flex-col gap-1.5">
+                                  <p className="text-xs text-slate-500">
+                                    <span className="font-semibold text-slate-600">To:</span> {lead.name} {lead.email ? `<${lead.email}>` : ''}
+                                  </p>
+                                  {item.openedAt && (
+                                    <p className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-100 inline-flex w-fit items-center gap-1.5 shadow-sm">
+                                      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                                      Opened on {new Date(item.openedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
-                            <span className="text-xs font-medium text-slate-400 shrink-0">
-                              {new Date(item.timestamp).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                            </span>
+                            <div className="flex flex-col items-end gap-2">
+                              <span className="text-[11px] font-semibold text-slate-500 shrink-0 bg-white/60 px-2 py-0.5 rounded border border-slate-200">
+                                {isOutbound ? 'Sent:' : 'Received:'} {new Date(item.timestamp).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                              <button
+                                onClick={() => {
+                                  const newSet = new Set(expandedEmailIds);
+                                  if (newSet.has(item.id)) newSet.delete(item.id);
+                                  else newSet.add(item.id);
+                                  setExpandedEmailIds(newSet);
+                                }}
+                                className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
+                                title={expandedEmailIds.has(item.id) ? "Hide Content" : "View Full Email"}
+                              >
+                                {expandedEmailIds.has(item.id) ? (
+                                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                ) : (
+                                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                )}
+                              </button>
+                            </div>
                           </div>
 
                           {/* Body Content */}
-                          <div className="p-4 bg-white">
-                            {isOutbound ? (
-                              item.body && item.body.includes('<') ? (
-                                <div
-                                  className="text-xs text-slate-700 prose prose-sm max-w-none font-sans leading-relaxed overflow-x-auto"
-                                  dangerouslySetInnerHTML={{ __html: item.body }}
-                                />
+                          {expandedEmailIds.has(item.id) && (
+                            <div className="p-4 bg-white animate-fade-in border-b border-slate-100">
+                              {isOutbound ? (
+                                item.body && item.body.includes('<') ? (
+                                  <div
+                                    className="text-xs text-slate-700 prose prose-sm max-w-none font-sans leading-relaxed overflow-x-auto"
+                                    dangerouslySetInnerHTML={{ __html: item.body.replace(/<img[^>]*api\/track\/open[^>]*>/gi, '') }}
+                                  />
+                                ) : (
+                                  <p className="text-xs text-slate-700 whitespace-pre-wrap font-mono leading-relaxed">
+                                    {item.body}
+                                  </p>
+                                )
                               ) : (
-                                <p className="text-xs text-slate-700 whitespace-pre-wrap font-mono leading-relaxed">
-                                  {item.body}
+                                <p className="text-xs text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">
+                                  {parseEmailBody(item.body)}
                                 </p>
-                              )
-                            ) : (
-                              <p className="text-xs text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">
-                                {parseEmailBody(item.body)}
-                              </p>
-                            )}
-                          </div>
+                              )}
+                            </div>
+                          )}
 
                           {/* Reply Back Action Footer */}
                           {!isOutbound && (
@@ -807,7 +877,19 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
                   <div className="flex items-start gap-3">
                     <Mail className="h-4 w-4 text-slate-400 mt-0.5" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Email</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Email</p>
+                        {(!lead.email) && (
+                          <button
+                            onClick={handleScrapeContactInfo}
+                            disabled={isScrapingContactInfo}
+                            className="text-[10px] bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded font-bold hover:bg-indigo-100 transition-colors flex items-center gap-1 disabled:opacity-50"
+                          >
+                            {isScrapingContactInfo ? <Loader2 className="w-3 h-3 animate-spin" /> : <Globe className="w-3 h-3" />}
+                            Scrape Email
+                          </button>
+                        )}
+                      </div>
                       <p className="text-sm font-medium text-slate-900 truncate mt-0.5">{lead.email || '—'}</p>
                       {lead.email2 && <p className="text-sm font-medium text-slate-900 truncate mt-1">{lead.email2}</p>}
                     </div>
@@ -816,7 +898,19 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
                   <div className="flex items-start gap-3">
                     <PhoneIcon className="h-4 w-4 text-slate-400 mt-0.5" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Phone</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Phone</p>
+                        {(!lead.phone) && (
+                          <button
+                            onClick={handleScrapeContactInfo}
+                            disabled={isScrapingContactInfo}
+                            className="text-[10px] bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded font-bold hover:bg-indigo-100 transition-colors flex items-center gap-1 disabled:opacity-50"
+                          >
+                            {isScrapingContactInfo ? <Loader2 className="w-3 h-3 animate-spin" /> : <Globe className="w-3 h-3" />}
+                            Scrape Phone
+                          </button>
+                        )}
+                      </div>
                       <p className="text-sm font-medium text-slate-900 mt-0.5">{lead.phone || '—'}</p>
                       {lead.phone2 && <p className="text-sm font-medium text-slate-900 mt-1">{lead.phone2}</p>}
                     </div>
@@ -932,11 +1026,19 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
               {/* Enrichment Tab */}
               {dataView === 'scraped' && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full ${lead.isEnriched ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
                       }`}>
                       {lead.isEnriched ? '✓ Data Enriched' : '⏳ Pending Enrichment'}
                     </span>
+                    <button
+                      onClick={handleScrapeContactInfo}
+                      disabled={isScrapingContactInfo}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-700 transition-colors disabled:opacity-50"
+                    >
+                      {isScrapingContactInfo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
+                      Scrape Data
+                    </button>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-5 gap-x-6 bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
@@ -951,22 +1053,22 @@ export const Lead360Drawer = ({ isOpen, onClose, lead, onEdit }: Lead360DrawerPr
                       </div>
                     )}
 
-                    {(lead as any).scrapedEmail && (
+                    {lead.scrapedEmail && (
                       <div className="flex items-start gap-3">
                         <Mail className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
                         <div className="min-w-0 flex-1">
                           <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Scraped Email</p>
-                          <a href={`mailto:${(lead as any).scrapedEmail}`} className="text-sm font-medium text-blue-600 hover:underline mt-0.5 break-all block">{(lead as any).scrapedEmail}</a>
+                          <a href={`mailto:${lead.scrapedEmail}`} className="text-sm font-medium text-blue-600 hover:underline mt-0.5 break-all block">{lead.scrapedEmail}</a>
                         </div>
                       </div>
                     )}
 
-                    {(lead as any).scrapedPhone && (
+                    {lead.scrapedPhone && (
                       <div className="flex items-start gap-3">
                         <PhoneIcon className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
                         <div className="min-w-0 flex-1">
                           <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Scraped Phone</p>
-                          <a href={`tel:${(lead as any).scrapedPhone}`} className="text-sm font-medium text-blue-600 hover:underline mt-0.5 block">{(lead as any).scrapedPhone}</a>
+                          <a href={`tel:${lead.scrapedPhone}`} className="text-sm font-medium text-blue-600 hover:underline mt-0.5 block">{lead.scrapedPhone}</a>
                         </div>
                       </div>
                     )}

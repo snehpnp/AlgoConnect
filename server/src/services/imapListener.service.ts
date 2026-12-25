@@ -9,7 +9,7 @@ export const pollImapForReplies = async () => {
     });
 
     if (!setting || !setting.host || !setting.apiKey || !setting.apiSecret) {
-      console.log('[IMAP Listener] Email service not configured.');
+      console.log('[' + new Date().toISOString() + '] -', '[IMAP Listener] Email service not configured.');
       return;
     }
 
@@ -70,18 +70,41 @@ export const pollImapForReplies = async () => {
             where: { providerMessageId: providerMessageId }
           });
           if (messageSend && messageSend.status !== 'BOUNCED') {
+            let failureReason = 'Unknown Bounce';
+            const textLower = bodyText.toLowerCase();
+            
+            // Extract exact SMTP error code (like 550, 5.1.1, etc.) to provide exact reason
+            const errorMatch = bodyText.match(/((?:55\d|45\d|5\.\d\.\d|4\.\d\.\d)\s+[^\r\n]+|Diagnostic-Code:\s*smtp;[^\r\n]+)/i);
+            const exactDetail = errorMatch ? ` | Detail: ${errorMatch[0].replace(/Diagnostic-Code:\s*smtp;\s*/i, '').substring(0, 150)}` : '';
+
+            if (textLower.match(/address not found|user unknown|no such user|invalid address|not exist|bad address|recipient rejected/)) {
+              failureReason = 'Hard Bounce - Address Not Found';
+            } else if (textLower.match(/mailbox full|quota exceeded|over quota/)) {
+              failureReason = 'Soft Bounce - Mailbox Full';
+            } else if (textLower.match(/blocked|spam|rejected|blacklisted|policy|dmarc|spf/)) {
+              failureReason = 'Blocked - Spam or Policy Rejection';
+            } else if (textLower.match(/domain not found|dns/)) {
+              failureReason = 'Hard Bounce - Domain/DNS Error';
+            } else if (textLower.match(/relay access denied|relaying denied/)) {
+              failureReason = 'Hard Bounce - Relay Denied';
+            } else if (textLower.match(/timeout|try again later|temporarily deferred/)) {
+              failureReason = 'Soft Bounce - Timeout/Temporary';
+            }
+
+            failureReason = failureReason + exactDetail;
+
             await prisma.engagementEvent.create({
               data: {
                 messageSendId: messageSend.id,
                 eventType: 'BOUNCED',
-                metadataJson: { error: 'Delivery Status Notification via IMAP' }
+                metadataJson: { error: failureReason }
               }
             });
             await prisma.messageSend.update({
               where: { id: messageSend.id },
-              data: { status: 'BOUNCED', bouncedAt: new Date() }
+              data: { status: 'BOUNCED', bouncedAt: new Date(), failureReason: failureReason }
             });
-            console.log(`[IMAP Listener] Processed bounce for message ${providerMessageId}`);
+            console.log('[' + new Date().toISOString() + '] -', `[IMAP Listener] Processed bounce for message ${providerMessageId}`);
           }
         }
       } else {
@@ -131,7 +154,7 @@ export const pollImapForReplies = async () => {
               data: { status: 'REPLIED', repliedAt: new Date() }
             });
             
-            console.log(`[IMAP Listener] Processed reply for message ${providerMessageId}`);
+            console.log('[' + new Date().toISOString() + '] -', `[IMAP Listener] Processed reply for message ${providerMessageId}`);
           }
         }
       }
@@ -143,6 +166,6 @@ export const pollImapForReplies = async () => {
 
     connection.end();
   } catch (error) {
-    console.error('[IMAP Listener] Error:', error);
+    console.log('[' + new Date().toISOString() + '] -', '[IMAP Listener] Error:', error);
   }
 };

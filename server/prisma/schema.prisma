@@ -127,6 +127,19 @@ model Campaign {
   smsTemplate        MessageTemplate?     @relation("CampaignSmsTemplate", fields: [smsTemplateId], references: [id])
   automations        CampaignAutomation[]
   messageSends       MessageSend[]
+  runs               CampaignRun[]
+  activityLogs       ActivityLog[]
+}
+
+model CampaignRun {
+  id          Int           @id @default(autoincrement())
+  campaignId  Int
+  campaign    Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  runNumber   Int           @default(1)
+  status      String        @default("PENDING") // PENDING, COMPLETED
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  messageSends MessageSend[]
 }
 
 model MessageTemplate {
@@ -160,11 +173,13 @@ model ActivityLog {
   id        Int      @id @default(autoincrement())
   userId    Int?
   user      User?    @relation(fields: [userId], references: [id])
-  leadId    Int?
-  lead      Lead?    @relation(fields: [leadId], references: [id])
-  action    String
-  details   String?
-  changes   String? // JSON string or summary of old vs new values
+  leadId     Int?
+  lead       Lead?    @relation(fields: [leadId], references: [id])
+  campaignId Int?
+  campaign   Campaign? @relation(fields: [campaignId], references: [id])
+  action     String
+  details    String?
+  changes    String? // JSON string or summary of old vs new values
   createdAt DateTime @default(now())
 }
 
@@ -238,6 +253,8 @@ model MessageSend {
   id                Int       @id @default(autoincrement())
   campaignId        Int?
   campaign          Campaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignRunId     Int?
+  campaignRun       CampaignRun? @relation(fields: [campaignRunId], references: [id], onDelete: Cascade)
   leadId            Int
   lead              Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
   channel           String    @default("EMAIL")
@@ -253,6 +270,7 @@ model MessageSend {
   repliedAt         DateTime?
   failedAt          DateTime?
   bouncedAt         DateTime?
+  failureReason     String?   @db.Text
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -312,4 +330,12 @@ model Notification {
   relatedEntity   String? // e.g., 'Lead', 'MessageSend'
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+model SystemSetting {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique
+  value     String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

@@ -33,9 +33,12 @@ export const SegmentBuilderDrawer = ({ isOpen, onClose, onSave }: SegmentBuilder
     exchangeName: 'All',
     otherListings: 'All',
   });
+  const [showTypeDropdown, setShowTypeDropdown] = useState(false);
+  const [showCityDropdown, setShowCityDropdown] = useState(false);
+  const [showExchangeDropdown, setShowExchangeDropdown] = useState(false);
 
   const [dbOptions, setDbOptions] = useState<{ states: string[]; cities: string[]; types: string[]; exchanges: string[] }>({ states: [], cities: [], types: [], exchanges: [] });
-  const [isLoadingOptions, setIsLoadingOptions] = useState(true);
+  const [, setIsLoadingOptions] = useState(true);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,7 +74,7 @@ export const SegmentBuilderDrawer = ({ isOpen, onClose, onSave }: SegmentBuilder
     }
   }, [rules.region]);
 
-  const handleRuleChange = (key: keyof SegmentRule, value: string) => {
+  const handleRuleChange = (key: keyof SegmentRule, value: any) => {
     setRules((prev) => ({ ...prev, [key]: value }));
     setPreviewCount(null);
   };
@@ -175,25 +178,69 @@ export const SegmentBuilderDrawer = ({ isOpen, onClose, onSave }: SegmentBuilder
               Targeting Rules
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
+              <div className="relative">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Entity Type</label>
-                <select
-                  value={rules.entityType}
-                  onChange={(e) => handleRuleChange('entityType', e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 outline-none focus:border-primary focus:bg-white"
-                >
-                  <option value="All">Any Entity Type</option>
-                  {dbOptions.types.map(type => (
-                    <option key={type} value={type}>{type}</option>
-                  ))}
-                  {dbOptions.types.length === 0 && !isLoadingOptions && (
+                {(() => {
+                  const selectedTypes: string[] = Array.isArray(rules.entityType)
+                    ? rules.entityType
+                    : rules.entityType && rules.entityType !== 'All'
+                    ? [rules.entityType]
+                    : [];
+                  const availableTypes = dbOptions.types.length > 0
+                    ? dbOptions.types
+                    : ['Research Analyst (RA)', 'Investment Advisor (IA)', 'Sub Broker', 'Manual'];
+                  const toggleType = (t: string) => {
+                    const next = selectedTypes.includes(t)
+                      ? selectedTypes.filter((x) => x !== t)
+                      : [...selectedTypes, t];
+                    handleRuleChange('entityType', next.length === 0 ? 'All' : next);
+                  };
+                  const label = selectedTypes.length === 0
+                    ? 'Any Entity Type'
+                    : selectedTypes.length === 1
+                    ? selectedTypes[0]
+                    : `${selectedTypes.length} Selected`;
+
+                  return (
                     <>
-                      <option value="Research Analyst (RA)">Research Analyst (RA)</option>
-                      <option value="Investment Advisor (IA)">Investment Advisor (IA)</option>
-                      <option value="Sub Broker">Sub Broker</option>
+                      <button
+                        type="button"
+                        onClick={() => setShowTypeDropdown((v) => !v)}
+                        className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 outline-none focus:border-primary focus:bg-white flex items-center justify-between text-left"
+                      >
+                        <span className="truncate">{label}</span>
+                        <span className="text-xs text-slate-400 ml-2">▼</span>
+                      </button>
+                      {showTypeDropdown && (
+                        <div className="absolute z-30 mt-1 w-full rounded-lg border border-slate-200 bg-white shadow-lg max-h-56 overflow-y-auto p-1.5 space-y-1">
+                          <label className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer text-xs font-semibold text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={selectedTypes.length === 0}
+                              onChange={() => handleRuleChange('entityType', 'All')}
+                              className="h-3.5 w-3.5 rounded border-slate-300 text-primary"
+                            />
+                            Any Entity Type
+                          </label>
+                          {availableTypes.map((type) => (
+                            <label
+                              key={type}
+                              className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer text-xs text-slate-700"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedTypes.includes(type)}
+                                onChange={() => toggleType(type)}
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-primary"
+                              />
+                              <span className="truncate">{type}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
                     </>
-                  )}
-                </select>
+                  );
+                })()}
               </div>
 
               <div>
@@ -210,19 +257,67 @@ export const SegmentBuilderDrawer = ({ isOpen, onClose, onSave }: SegmentBuilder
                 </select>
               </div>
 
-              <div>
+              <div className="relative">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">City</label>
-                <select
-                  value={rules.city}
-                  onChange={(e) => handleRuleChange('city', e.target.value)}
-                  disabled={!rules.region || rules.region === 'All'}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 sm:py-2 text-sm font-medium text-slate-700 outline-none focus:border-primary focus:bg-white disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <option value="All">Any City</option>
-                  {dbOptions.cities.map(city => (
-                    <option key={city} value={city}>{city}</option>
-                  ))}
-                </select>
+                {(() => {
+                  const selectedCities: string[] = Array.isArray(rules.city)
+                    ? rules.city
+                    : rules.city && rules.city !== 'All'
+                    ? [rules.city]
+                    : [];
+                  const toggleCity = (c: string) => {
+                    const next = selectedCities.includes(c)
+                      ? selectedCities.filter((x) => x !== c)
+                      : [...selectedCities, c];
+                    handleRuleChange('city', next.length === 0 ? 'All' : next);
+                  };
+                  const label = selectedCities.length === 0
+                    ? 'Any City'
+                    : selectedCities.length === 1
+                    ? selectedCities[0]
+                    : `${selectedCities.length} Selected`;
+
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        disabled={!rules.region || rules.region === 'All'}
+                        onClick={() => setShowCityDropdown((v) => !v)}
+                        className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 outline-none focus:border-primary focus:bg-white disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between text-left"
+                      >
+                        <span className="truncate">{label}</span>
+                        <span className="text-xs text-slate-400 ml-2">▼</span>
+                      </button>
+                      {showCityDropdown && rules.region && rules.region !== 'All' && (
+                        <div className="absolute z-30 mt-1 w-full rounded-lg border border-slate-200 bg-white shadow-lg max-h-56 overflow-y-auto p-1.5 space-y-1">
+                          <label className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer text-xs font-semibold text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={selectedCities.length === 0}
+                              onChange={() => handleRuleChange('city', 'All')}
+                              className="h-3.5 w-3.5 rounded border-slate-300 text-primary"
+                            />
+                            Any City
+                          </label>
+                          {dbOptions.cities.map((city) => (
+                            <label
+                              key={city}
+                              className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer text-xs text-slate-700"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedCities.includes(city)}
+                                onChange={() => toggleCity(city)}
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-primary"
+                              />
+                              <span className="truncate">{city}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               <div>
@@ -279,18 +374,66 @@ export const SegmentBuilderDrawer = ({ isOpen, onClose, onSave }: SegmentBuilder
                 </select>
               </div>
 
-              <div>
+              <div className="relative">
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Exchange</label>
-                <select
-                  value={rules.exchangeName}
-                  onChange={(e) => handleRuleChange('exchangeName', e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 outline-none focus:border-primary focus:bg-white"
-                >
-                  <option value="All">Any Exchange</option>
-                  {dbOptions.exchanges?.map(exchange => (
-                    <option key={exchange} value={exchange}>{exchange}</option>
-                  ))}
-                </select>
+                {(() => {
+                  const selectedExchanges: string[] = Array.isArray(rules.exchangeName)
+                    ? rules.exchangeName
+                    : rules.exchangeName && rules.exchangeName !== 'All'
+                    ? [rules.exchangeName]
+                    : [];
+                  const toggleExchange = (ex: string) => {
+                    const next = selectedExchanges.includes(ex)
+                      ? selectedExchanges.filter((x) => x !== ex)
+                      : [...selectedExchanges, ex];
+                    handleRuleChange('exchangeName', next.length === 0 ? 'All' : next);
+                  };
+                  const label = selectedExchanges.length === 0
+                    ? 'Any Exchange'
+                    : selectedExchanges.length === 1
+                    ? selectedExchanges[0]
+                    : `${selectedExchanges.length} Selected`;
+
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setShowExchangeDropdown((v) => !v)}
+                        className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 outline-none focus:border-primary focus:bg-white flex items-center justify-between text-left"
+                      >
+                        <span className="truncate">{label}</span>
+                        <span className="text-xs text-slate-400 ml-2">▼</span>
+                      </button>
+                      {showExchangeDropdown && (
+                        <div className="absolute z-30 mt-1 w-full rounded-lg border border-slate-200 bg-white shadow-lg max-h-56 overflow-y-auto p-1.5 space-y-1">
+                          <label className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer text-xs font-semibold text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={selectedExchanges.length === 0}
+                              onChange={() => handleRuleChange('exchangeName', 'All')}
+                              className="h-3.5 w-3.5 rounded border-slate-300 text-primary"
+                            />
+                            Any Exchange
+                          </label>
+                          {dbOptions.exchanges?.map((exchange) => (
+                            <label
+                              key={exchange}
+                              className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer text-xs text-slate-700"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedExchanges.includes(exchange)}
+                                onChange={() => toggleExchange(exchange)}
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-primary"
+                              />
+                              <span className="truncate">{exchange}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               <div>
@@ -304,6 +447,20 @@ export const SegmentBuilderDrawer = ({ isOpen, onClose, onSave }: SegmentBuilder
                   <option value="Yes">Yes (Listed Elsewhere)</option>
                   <option value="No">No</option>
                 </select>
+              </div>
+
+              <div className="flex items-center pt-5">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 w-full hover:bg-slate-100 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={Boolean((rules as any).openedOnly)}
+                    onChange={(e) => handleRuleChange('openedOnly' as any, e.target.checked as any)}
+                    className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary"
+                  />
+                  <span className="text-xs font-bold text-slate-700 uppercase">
+                    Opened Email Leads Only
+                  </span>
+                </label>
               </div>
             </div>
             

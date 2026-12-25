@@ -4,7 +4,8 @@ import {
   getTemplateById, 
   createTemplate, 
   updateTemplate, 
-  deleteTemplate 
+  deleteTemplate,
+  testTemplate
 } from '../controllers/template.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 
@@ -21,5 +22,7 @@ router.route('/:id')
   .get(getTemplateById)
   .put(updateTemplate)
   .delete(deleteTemplate);
+
+router.post('/:id/test', testTemplate);
 
 export default router;
