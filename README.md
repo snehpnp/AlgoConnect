@@ -162,3 +162,8 @@ npx ts-node scripts/separate-common-websites.ts --dry-run
 
 # Actual update karne ke liye:
 npx ts-node scripts/separate-common-websites.ts
+
+
+npx prisma migrate deploy
+
+npx prisma db push
