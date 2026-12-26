@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 # python scripts/lead_enrichment1.py
 
 # --- Configuration ---
-DB_URL = "postgresql://postgres:123456@localhost:5432/algoconnect"
+DB_URL = "postgresql://postgres:123456@localhost:5433/algoconnect"
 SERPER_API_KEY = os.environ.get("SERPER_API_KEY", "fba285443f2f738108ab90784224999c43f40d58")
 print("SERPER_API_KEY", SERPER_API_KEY)
 

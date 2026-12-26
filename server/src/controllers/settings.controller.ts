@@ -190,6 +190,20 @@ export const testIntegration = async (req: Request, res: Response) => {
               text: 'Congratulations! Your SMTP email integration is configured correctly in AlgoConnect.',
               html: '<p>Congratulations!</p><p>Your SMTP email integration is configured correctly in AlgoConnect.</p>',
             });
+            await prisma.activityLog.create({
+              data: {
+                userId: (req as any).user?.id ?? null,
+                action: 'TEST_TEMPLATE_SENT',
+                details: `Sent SMTP test email to ${setting.testEmail}`,
+                changes: JSON.stringify({
+                  templateName: 'SMTP Test Email',
+                  type: 'EMAIL',
+                  recipient: setting.testEmail,
+                  subject: 'AlgoConnect: SMTP Test Connection Successful',
+                  status: 'SENT',
+                }),
+              },
+            });
             success = true;
             message = `Successfully sent test email to ${setting.testEmail}`;
           } else {
@@ -202,6 +216,23 @@ export const testIntegration = async (req: Request, res: Response) => {
           message = err.message?.includes('limit')
             ? err.message
             : `SMTP Verification failed: ${err.message || err.toString()}`;
+          if (setting.testEmail) {
+            await prisma.activityLog.create({
+              data: {
+                userId: (req as any).user?.id ?? null,
+                action: 'TEST_TEMPLATE_FAILED',
+                details: `Failed to send SMTP test email to ${setting.testEmail}`,
+                changes: JSON.stringify({
+                  templateName: 'SMTP Test Email',
+                  type: 'EMAIL',
+                  recipient: setting.testEmail,
+                  subject: 'AlgoConnect: SMTP Test Connection Successful',
+                  status: 'FAILED',
+                  error: err.message || err.toString(),
+                }),
+              },
+            });
+          }
         }
       } else {
         message = 'Missing host or port for EMAIL connection';
@@ -280,10 +311,25 @@ export const getMessageLogs = async (req: Request, res: Response) => {
       }
     }
 
-    const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
+    const pageNum = parseInt(page as string);
     const take = parseInt(limit as string);
+    const skip = (pageNum - 1) * take;
 
-    const [logsRaw, total] = await Promise.all([
+    // Also fetch test template logs from ActivityLog
+    const activityWhere: any = {
+      action: { in: ['TEST_TEMPLATE_SENT', 'TEST_TEMPLATE_FAILED'] },
+    };
+    if (dateFrom || dateTo) {
+      activityWhere.createdAt = {};
+      if (dateFrom) activityWhere.createdAt.gte = new Date(dateFrom as string);
+      if (dateTo) {
+        const to = new Date(dateTo as string);
+        to.setHours(23, 59, 59, 999);
+        activityWhere.createdAt.lte = to;
+      }
+    }
+
+    const [logsRaw, totalEngagement, activityLogsRaw] = await Promise.all([
       prisma.engagementEvent.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -299,9 +345,86 @@ export const getMessageLogs = async (req: Request, res: Response) => {
         },
       }),
       prisma.engagementEvent.count({ where }),
+      prisma.activityLog.findMany({
+        where: activityWhere,
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      }),
     ]);
 
-    const logs = logsRaw.map(log => ({
+    const mappedActivityLogs = activityLogsRaw
+      .map((a) => {
+        let parsed: any = {};
+        try {
+          parsed = a.changes ? JSON.parse(a.changes) : {};
+        } catch {
+          parsed = {};
+        }
+        const msgChannel = parsed.type || 'EMAIL';
+        const msgStatus = parsed.status || (a.action === 'TEST_TEMPLATE_FAILED' ? 'FAILED' : 'SENT');
+        const recipient = parsed.recipient || '';
+        const templateName = parsed.templateName || 'Test Template';
+
+        return {
+          id: -a.id,
+          eventType: msgStatus,
+          eventTime: a.createdAt,
+          createdAt: a.createdAt,
+          metadataJson: parsed,
+          channel: msgChannel,
+          failureReason: parsed.error || null,
+          lead: {
+            id: 0,
+            name: `Test: ${templateName}`,
+            email: msgChannel === 'EMAIL' ? recipient : null,
+            phone: msgChannel !== 'EMAIL' ? recipient : null,
+          },
+          campaign: {
+            id: 0,
+            name: `Test Template (${templateName})`,
+          },
+          details: parsed,
+          messageSend: {
+            id: 0,
+            channel: msgChannel,
+            status: msgStatus,
+            sentAt: msgStatus === 'SENT' ? a.createdAt : null,
+            failedAt: msgStatus === 'FAILED' ? a.createdAt : null,
+            failureReason: parsed.error || null,
+            subject: parsed.subject || null,
+            lead: {
+              id: 0,
+              name: `Test: ${templateName}`,
+              email: msgChannel === 'EMAIL' ? recipient : null,
+              phone: msgChannel !== 'EMAIL' ? recipient : null,
+            },
+            campaign: {
+              id: 0,
+              name: `Test Template (${templateName})`,
+            },
+          },
+        };
+      })
+      .filter((item) => {
+        if (channel && channel !== 'ALL' && item.channel !== channel) return false;
+        if (status && status !== 'ALL') {
+          if (status === 'REPLIED') return false;
+          if (item.eventType !== status) return false;
+        }
+        if (search) {
+          const term = (search as string).trim().toLowerCase();
+          const haystack = [
+            item.lead.name,
+            item.lead.email || '',
+            item.lead.phone || '',
+            item.campaign.name,
+          ].join(' ').toLowerCase();
+          if (!haystack.includes(term)) return false;
+        }
+        return true;
+      });
+
+    const engagementLogs = logsRaw.map(log => ({
       ...log,
       lead: log.messageSend?.lead,
       campaign: log.messageSend?.campaign,
@@ -310,10 +433,17 @@ export const getMessageLogs = async (req: Request, res: Response) => {
       failureReason: log.messageSend?.failureReason,
     }));
 
+    // Merge and sort by createdAt descending (keep page size reasonable on page 1)
+    const logs = (pageNum === 1 ? [...mappedActivityLogs, ...engagementLogs] : engagementLogs)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, take);
+
+    const total = totalEngagement + mappedActivityLogs.length;
+
     res.json({
       data: logs,
       total,
-      page: parseInt(page as string),
+      page: pageNum,
       totalPages: Math.ceil(total / take),
     });
   } catch (error) {

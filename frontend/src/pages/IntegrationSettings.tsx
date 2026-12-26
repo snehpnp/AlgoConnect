@@ -319,7 +319,7 @@ export const IntegrationSettings = () => {
                     }
                     className={`
         relative inline-flex
-        h-5 w-14 shrink-0
+        h-5 w-9 shrink-0 !min-h-0
         items-center
         rounded-full
         border border-transparent
@@ -340,7 +340,7 @@ export const IntegrationSettings = () => {
           pointer-events-none
           absolute
           left-0.5
-          h-4 w-4
+          h-3.5 w-3.5
           rounded-full
           bg-white
           shadow-[0_1px_4px_rgba(0,0,0,0.25)]
@@ -348,7 +348,7 @@ export const IntegrationSettings = () => {
           duration-300
           ease-in-out
           ${settings.EMAIL.isActive
-                          ? 'translate-x-[36px]'
+                          ? 'translate-x-4'
                           : 'translate-x-0'
                         }
         `}

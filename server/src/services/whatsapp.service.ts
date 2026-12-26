@@ -171,7 +171,7 @@ class WhatsAppService {
   private extractPhone(message: any): string {
     const fromId: string = message.from || '';
 
-    // Standard format: 919876543210@c.us
+  
     if (fromId.includes('@c.us')) {
       return fromId.split('@')[0].replace(/\D/g, '');
     }

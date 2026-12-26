@@ -158,12 +158,13 @@ export const SegmentList = () => {
                 <p className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider mb-2">Rules Applied</p>
                 <div className="flex flex-wrap gap-2">
                   {Object.entries(segment.rules).map(([key, value]) => {
-                    // Filter out null/undefined or 'All' just in case
-                    if (!value || value === 'All') return null;
+                    // Filter out null/undefined, empty arrays, or 'All' just in case
+                    if (!value || value === 'All' || (Array.isArray(value) && value.length === 0)) return null;
+                    const displayValue = Array.isArray(value) ? value.join(', ') : value;
                     return (
                       <span key={key} className="inline-flex items-center rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700">
                         <span className="capitalize text-slate-500 mr-1">{key.replace(/([A-Z])/g, ' $1').trim()}:</span>
-                        {value}
+                        {displayValue}
                       </span>
                     );
                   })}

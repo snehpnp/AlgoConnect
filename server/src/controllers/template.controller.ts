@@ -79,6 +79,7 @@ export const deleteTemplate = asyncHandler(async (req: Request, res: Response) =
 export const testTemplate = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
   const { recipient } = req.body;
+  const userId = (req as any).user?.id ?? null;
 
   const template = await prisma.messageTemplate.findUnique({
     where: { id: parseInt(id as string) }
@@ -92,23 +93,62 @@ export const testTemplate = asyncHandler(async (req: Request, res: Response) => 
     throw new Error('Recipient is required');
   }
 
-  if (template.type === 'EMAIL') {
-    const sender = await getEmailSenderId();
-    const attachments = Array.isArray((template.designJson as any)?.attachments)
-      ? (template.designJson as any).attachments
-      : undefined;
-    await sendEmail({
-      from: `"Test Sender" <${sender}>`,
-      to: recipient,
-      subject: template.subject || 'Test Template Email',
-      html: template.content,
-      attachments,
-      messageId: `test_${Date.now()}@algoconnect.local`
+  const messageId = `test_${Date.now()}@algoconnect.local`;
+
+  try {
+    if (template.type === 'EMAIL') {
+      const sender = await getEmailSenderId();
+      const attachments = Array.isArray((template.designJson as any)?.attachments)
+        ? (template.designJson as any).attachments
+        : undefined;
+      await sendEmail({
+        from: `"Test Sender" <${sender}>`,
+        to: recipient,
+        subject: template.subject || 'Test Template Email',
+        html: template.content,
+        attachments,
+        messageId
+      });
+    } else if (template.type === 'WHATSAPP') {
+      await whatsappService.sendMessage(recipient, template.content);
+    } else {
+      throw new Error('Unsupported template type for testing');
+    }
+
+    await prisma.activityLog.create({
+      data: {
+        userId,
+        action: 'TEST_TEMPLATE_SENT',
+        details: `Sent test ${template.type} template "${template.name}" to ${recipient}`,
+        changes: JSON.stringify({
+          templateId: template.id,
+          templateName: template.name,
+          type: template.type,
+          recipient,
+          subject: template.subject || null,
+          status: 'SENT',
+          messageId: template.type === 'EMAIL' ? messageId : null
+        })
+      }
     });
-  } else if (template.type === 'WHATSAPP') {
-    await whatsappService.sendMessage(recipient, template.content);
-  } else {
-    throw new Error('Unsupported template type for testing');
+  } catch (err: any) {
+    await prisma.activityLog.create({
+      data: {
+        userId,
+        action: 'TEST_TEMPLATE_FAILED',
+        details: `Failed to send test ${template.type} template "${template.name}" to ${recipient}`,
+        changes: JSON.stringify({
+          templateId: template.id,
+          templateName: template.name,
+          type: template.type,
+          recipient,
+          subject: template.subject || null,
+          status: 'FAILED',
+          error: err?.message || String(err)
+        })
+      }
+    });
+    throw err;
   }
 
   res.status(200).json({ message: 'Test message sent successfully' });
