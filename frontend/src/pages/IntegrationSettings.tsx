@@ -18,7 +18,7 @@ export const IntegrationSettings = () => {
 
   // WhatsApp State
   const [waStatus, setWaStatus] = useState<WhatsAppStatus>({ connected: false, qrCode: null });
-  const [waLoading, setWaLoading] = useState(false);
+  const [, setWaLoading] = useState(false);
   const [showWaToken, setShowWaToken] = useState(false);
 
   // Email Limit Audit Log state

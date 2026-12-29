@@ -53,7 +53,7 @@ const DEFAULT_STATS: CrawlerStats = {
 
 const TARGET_PRESETS = [25, 50, 100, 250, 500, 1000, 5000, 10000];
 
-const statusBadgeClass = (status: string) => {
+/* const statusBadgeClass = (status: string) => {
   switch (status) {
     case 'running':
       return 'badge-success';
@@ -67,7 +67,7 @@ const statusBadgeClass = (status: string) => {
     default:
       return 'badge-neutral';
   }
-};
+}; */
 
 const logColorClass = (level: string) => {
   switch (level) {
