@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Mail, MessageSquare, Phone, Save, Play, Loader2, Key, Server, Hash, Info, ListFilter, RefreshCw, ChevronLeft, ChevronRight, CheckCircle2, XCircle, Clock, AlertCircle, Eye, X, History } from 'lucide-react';
+import { Mail, MessageSquare, Phone, Save, Play, Loader2, Key, Server, Hash, Info, ListFilter, RefreshCw, ChevronLeft, ChevronRight, CheckCircle2, XCircle, Clock, AlertCircle, Eye, EyeOff, X, History } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { settingsService, type IntegrationSetting, type MessageLog, type EmailLimitAuditLog } from '../services/settings.service';
 import { whatsappService, type WhatsAppStatus } from '../services/whatsapp.service';
@@ -8,7 +8,7 @@ export const IntegrationSettings = () => {
   const [settings, setSettings] = useState<Record<string, Partial<IntegrationSetting>>>({
     EMAIL: { type: 'EMAIL', provider: 'SMTP', host: '', port: 587, apiKey: '', apiSecret: '', senderId: '', secure: false, isActive: true, limitType: 'DAILY', emailLimit: null },
     SMS: { type: 'SMS', provider: 'TWILIO', apiKey: '', apiSecret: '', senderId: '', isActive: true },
-    WHATSAPP: { type: 'WHATSAPP', provider: 'META', apiKey: '', senderId: '', isActive: true },
+    WHATSAPP: { type: 'WHATSAPP', provider: 'META', apiKey: '', apiSecret: '', senderId: '', host: '', isActive: true },
   });
   const [isLoading, setIsLoading] = useState(true);
   const [savingType, setSavingType] = useState<string | null>(null);
@@ -19,6 +19,7 @@ export const IntegrationSettings = () => {
   // WhatsApp State
   const [waStatus, setWaStatus] = useState<WhatsAppStatus>({ connected: false, qrCode: null });
   const [waLoading, setWaLoading] = useState(false);
+  const [showWaToken, setShowWaToken] = useState(false);
 
   // Email Limit Audit Log state
   const [limitLogs, setLimitLogs] = useState<EmailLimitAuditLog[]>([]);
@@ -561,7 +562,119 @@ export const IntegrationSettings = () => {
           )}
 
           {activeTab === 'WHATSAPP' && (
-            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6">
+            <div className="space-y-6">
+              {/* WhatsApp Business Cloud API (Meta) Credentials */}
+              <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6">
+                <div className="flex items-center justify-between mb-4 sm:mb-6">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-slate-800">WhatsApp Business API (Meta)</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Store your Meta WhatsApp Cloud API credentials in the database for sending campaign messages.</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className={`text-sm font-semibold transition-colors duration-200 ${settings.WHATSAPP.isActive ? 'text-emerald-600' : 'text-slate-500'}`}>
+                      {settings.WHATSAPP.isActive ? 'Active' : 'Disabled'}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.WHATSAPP.isActive}
+                      aria-label="Toggle WhatsApp Integration"
+                      onClick={() => handleChange('WHATSAPP', 'isActive', !settings.WHATSAPP.isActive)}
+                      className={`relative inline-flex h-5 w-9 shrink-0 !min-h-0 items-center rounded-full border border-transparent cursor-pointer transition-all duration-300 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-400/30 focus:ring-offset-1 ${settings.WHATSAPP.isActive ? 'bg-emerald-500 shadow-sm shadow-emerald-500/30' : 'bg-slate-300 hover:bg-slate-400'}`}
+                    >
+                      <span className={`pointer-events-none absolute left-0.5 h-3.5 w-3.5 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.25)] transition-transform duration-300 ease-in-out ${settings.WHATSAPP.isActive ? 'translate-x-4' : 'translate-x-0'}`} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">Mobile Number</label>
+                      <div className="relative">
+                        <Phone className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                        <input
+                          type="text"
+                          value={settings.WHATSAPP.senderId || ''}
+                          onChange={(e) => handleChange('WHATSAPP', 'senderId', e.target.value)}
+                          className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-primary"
+                          placeholder="e.g., +919876543210"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">Phone Number ID</label>
+                      <div className="relative">
+                        <Hash className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                        <input
+                          type="text"
+                          value={settings.WHATSAPP.host || ''}
+                          onChange={(e) => handleChange('WHATSAPP', 'host', e.target.value)}
+                          className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-primary"
+                          placeholder="e.g., 123456789012345"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">Messaging Account ID</label>
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      value={settings.WHATSAPP.apiSecret || ''}
+                      onChange={(e) => handleChange('WHATSAPP', 'apiSecret', e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-primary"
+                      placeholder="WhatsApp Business Account ID (WABA ID)"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">Access Token</label>
+                    <div className="relative">
+                      <Key className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                      <input
+                        type={showWaToken ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={settings.WHATSAPP.apiKey || ''}
+                        onChange={(e) => handleChange('WHATSAPP', 'apiKey', e.target.value)}
+                        className="w-full pl-9 pr-10 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-primary"
+                        placeholder="Paste your permanent Meta Access Token"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowWaToken((prev) => !prev)}
+                        aria-label={showWaToken ? 'Hide Access Token' : 'Show Access Token'}
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 !min-h-0 text-slate-400 hover:text-slate-600 transition-colors"
+                      >
+                        {showWaToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-6 flex items-center gap-3 pt-4 border-t border-slate-100">
+                  <button
+                    onClick={() => handleTest('WHATSAPP')}
+                    disabled={testingType === 'WHATSAPP' || !settings.WHATSAPP.apiKey}
+                    className="flex-1 inline-flex justify-center items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-50 min-h-[44px]"
+                  >
+                    {testingType === 'WHATSAPP' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                    Test
+                  </button>
+                  <button
+                    onClick={() => handleSave('WHATSAPP')}
+                    disabled={savingType === 'WHATSAPP'}
+                    className="flex-1 inline-flex justify-center items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-primary rounded-lg hover:bg-blue-600 disabled:opacity-50 min-h-[44px]"
+                  >
+                    {savingType === 'WHATSAPP' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    Save
+                  </button>
+                </div>
+              </div>
+
+              {/* Existing WhatsApp Web Link (temporarily commented out)
+              <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6">
               <h2 className="text-base sm:text-lg font-bold text-slate-800 mb-4 sm:mb-6">WhatsApp Web Link</h2>
 
               <div className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50 min-h-[300px]">
@@ -627,6 +740,8 @@ export const IntegrationSettings = () => {
                   </div>
                 )}
               </div>
+              </div>
+              */}
             </div>
           )}
         </div>

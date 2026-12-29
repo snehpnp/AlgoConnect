@@ -8,15 +8,18 @@ import { getEmailPriorityRank, isValidEmail } from '../controllers/campaign.cont
 
 const BATCH_LIMIT = 50; // Max leads processed per minute per campaign
 
-let isEngineRunning = true;
-
-export const toggleEngine = (state: boolean) => {
-  isEngineRunning = state;
-  return isEngineRunning;
+export const getEngineState = async (): Promise<boolean> => {
+  const latestLog = await prisma.activityLog.findFirst({
+    where: {
+      action: { in: ['ENGINE_STARTED', 'ENGINE_STOPPED'] },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  return latestLog ? latestLog.action === 'ENGINE_STARTED' : true;
 };
 
-export const getEngineState = () => {
-  return isEngineRunning;
+export const toggleEngine = async (state: boolean): Promise<boolean> => {
+  return state;
 };
 
 let isProcessingCampaigns = false;
@@ -24,13 +27,13 @@ let isProcessingCampaigns = false;
 export const startCampaignRunner = () => {
   // Run IMAP checker every 1 minute
   cron.schedule('*/1 * * * *', async () => {
-    if (!isEngineRunning) return;
+    if (!(await getEngineState())) return;
     await checkIMAPReplies();
   });
 
   // Run campaign processor every 5 minutes
   cron.schedule('*/5 * * * *', async () => {
-    if (!isEngineRunning || isProcessingCampaigns) {
+    if (!(await getEngineState()) || isProcessingCampaigns) {
       return;
     }
     isProcessingCampaigns = true;
@@ -59,31 +62,32 @@ export const startCampaignRunner = () => {
 
 
       for (const campaign of activeCampaigns) {
-        // Send 1st copy to owner's email if configured and not yet sent
-        const sched = (campaign.schedule as any) || {};
-        if (sched.testFirstEmail && !sched.testFirstEmailSent && campaign.type === 'EMAIL' && campaign.emailTemplate) {
-          try {
-            const { sendEmail } = require('../utils/email');
-            const { getEmailSenderId } = require('../controllers/settings.controller');
-            const sender = await getEmailSenderId();
-            const attachments = Array.isArray((campaign.emailTemplate.designJson as any)?.attachments)
-              ? (campaign.emailTemplate.designJson as any).attachments
-              : undefined;
-            await sendEmail({
-              from: `"Deepmind Infotech" <${sender}>`,
-              to: sched.testFirstEmail,
-              subject: campaign.emailTemplate.subject || campaign.name,
-              html: campaign.emailTemplate.content,
-              attachments,
-              messageId: `first-copy-${campaign.id}-${Date.now()}@algoconnect.local`,
-            });
-            await prisma.campaign.update({
-              where: { id: campaign.id },
-              data: { schedule: { ...sched, testFirstEmailSent: true } },
-            });
-            console.log(`[CampaignRunner] Sent 1st copy of Campaign #${campaign.id} to ${sched.testFirstEmail}`);
-          } catch (err) {
-            console.error(`[CampaignRunner] Failed to send 1st copy to ${sched.testFirstEmail}:`, err);
+        // Send 1st copy to owner's email if configured and not yet sent (atomic claim to prevent duplicates)
+        if (campaign.testFirstEmail && !campaign.testFirstEmailSent && campaign.type === 'EMAIL' && campaign.emailTemplate) {
+          const claimed = await prisma.campaign.updateMany({
+            where: { id: campaign.id, testFirstEmailSent: false },
+            data: { testFirstEmailSent: true },
+          });
+          if (claimed.count > 0) {
+            try {
+              const { sendEmail } = require('../utils/email');
+              const { getEmailSenderId } = require('../controllers/settings.controller');
+              const sender = await getEmailSenderId();
+              const attachments = Array.isArray((campaign.emailTemplate.designJson as any)?.attachments)
+                ? (campaign.emailTemplate.designJson as any).attachments
+                : undefined;
+              await sendEmail({
+                from: `"Deepmind Infotech" <${sender}>`,
+                to: campaign.testFirstEmail,
+                subject: campaign.emailTemplate.subject || campaign.name,
+                html: campaign.emailTemplate.content,
+                attachments,
+                messageId: `first-copy-${campaign.id}-${Date.now()}@algoconnect.local`,
+              });
+              console.log(`[CampaignRunner] Sent 1st copy of Campaign #${campaign.id} to ${campaign.testFirstEmail}`);
+            } catch (err) {
+              console.error(`[CampaignRunner] Failed to send 1st copy to ${campaign.testFirstEmail}:`, err);
+            }
           }
         }
         const channels = campaign.channels as string[] || [];

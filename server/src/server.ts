@@ -22,6 +22,7 @@ import notesRoutes from './routes/notes.routes';
 import auditRoutes from './routes/audit.routes';
 import uploadRoutes from './routes/upload.routes';
 import whatsappRoutes from './routes/whatsapp.routes';
+import leadCrawlerRoutes from './routes/leadCrawler.routes';
 import path from 'path';
 
 const app = express();
@@ -58,6 +59,7 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api', notesRoutes); // notes, follow-ups, csv export
 app.use('/api/audit-logs', auditRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
+app.use('/api/lead-crawler', leadCrawlerRoutes);
 
 // Health check endpoint
 app.get('/health', (req, res) => {

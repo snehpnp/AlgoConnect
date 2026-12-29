@@ -471,10 +471,27 @@ export const createCampaign = asyncHandler(async (req: Request, res: Response) =
 
 export const updateCampaign = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const { name, type, status, segmentIds, leadIds, description, channels, schedule, emailTemplateId, whatsappTemplateId, smsTemplateId } = req.body;
+  const { name, type, status, segmentIds, leadIds, description, channels, schedule, testFirstEmail, testFirstEmailSent, emailTemplateId, whatsappTemplateId, smsTemplateId } = req.body;
 
   const dataToUpdate: any = { name, type, status, description, channels };
-  if (schedule !== undefined) dataToUpdate.schedule = schedule ? new Date(schedule) : null;
+  if (schedule !== undefined) {
+    if (schedule === null || schedule === '') {
+      dataToUpdate.schedule = null;
+    } else {
+      const parsedDate = new Date(schedule);
+      if (isNaN(parsedDate.getTime())) {
+        res.status(400);
+        throw new Error('Invalid schedule date format');
+      }
+      dataToUpdate.schedule = parsedDate;
+    }
+  }
+  if (testFirstEmail !== undefined) {
+    dataToUpdate.testFirstEmail = testFirstEmail ? String(testFirstEmail).trim() : null;
+  }
+  if (testFirstEmailSent !== undefined) {
+    dataToUpdate.testFirstEmailSent = Boolean(testFirstEmailSent);
+  }
   if (emailTemplateId !== undefined) dataToUpdate.emailTemplateId = emailTemplateId ? parseInt(emailTemplateId) : null;
   if (whatsappTemplateId !== undefined) dataToUpdate.whatsappTemplateId = whatsappTemplateId ? parseInt(whatsappTemplateId) : null;
   if (smsTemplateId !== undefined) dataToUpdate.smsTemplateId = smsTemplateId ? parseInt(smsTemplateId) : null;
@@ -659,12 +676,12 @@ export const getCampaignLogs = asyncHandler(async (req: Request, res: Response) 
 import { toggleEngine, getEngineState } from '../services/campaignRunner.service';
 
 export const getEngineStatus = asyncHandler(async (req: Request, res: Response) => {
-  res.status(200).json({ data: { isRunning: getEngineState() } });
+  res.status(200).json({ data: { isRunning: await getEngineState() } });
 });
 
 export const toggleEngineStatus = asyncHandler(async (req: any, res: Response) => {
   const { isRunning } = req.body;
-  const newState = toggleEngine(isRunning);
+  const newState = await toggleEngine(Boolean(isRunning));
   
   await prisma.activityLog.create({
     data: {

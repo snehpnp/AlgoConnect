@@ -11,7 +11,8 @@ import {
   Target,
   ChevronLeft,
   ChevronRight,
-  MessageSquare
+  MessageSquare,
+  Radar
 } from 'lucide-react';
 
 interface SidebarItem {
@@ -52,6 +53,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, setIsOpen, isCollapsed
       path: '/leads',
       icon: <Users className="h-5 w-5" />,
       allowedRoles: ['System Admin', 'Growth Operator', 'Compliance Admin', 'Sales Rep'],
+    },
+    {
+      name: 'Lead Crawler',
+      path: '/lead-crawler',
+      icon: <Radar className="h-5 w-5" />,
+      allowedRoles: ['System Admin', 'Growth Operator', 'Compliance Admin'],
     },
     {
       name: 'Campaigns',

@@ -1,5 +1,6 @@
 import { Client, LocalAuth, MessageMedia } from 'whatsapp-web.js';
 import * as qrcode from 'qrcode';
+import axios from 'axios';
 import prisma from '../models/prismaClient';
 import { SocketService } from './socket.service';
 import os from 'os';
@@ -124,10 +125,56 @@ class WhatsAppService {
   }
 
   public async sendMessage(phoneNumber: string, text: string, mediaPath?: string) {
-    if (!this.isConnected) throw new Error('WhatsApp client is not connected');
-
     let num = phoneNumber.replace(/\D/g, '');
     if (num.length === 10) num = '91' + num;
+
+    // Prefer Meta WhatsApp Business Cloud API if configured in IntegrationSetting
+    const waSetting = await prisma.integrationSetting.findUnique({
+      where: { type: 'WHATSAPP' },
+    });
+
+    if (waSetting && waSetting.isActive && waSetting.apiKey && waSetting.host) {
+      const phoneNumberId = waSetting.host.trim();
+      const accessToken = waSetting.apiKey.trim();
+      const url = `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`;
+
+      try {
+        const response = await axios.post(
+          url,
+          {
+            messaging_product: 'whatsapp',
+            to: num,
+            type: 'text',
+            text: { body: text },
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+          }
+        );
+
+        return response.data;
+      } catch (error: any) {
+        const metaError =
+          error?.response?.data?.error?.message ||
+          error?.response?.data?.error?.error_user_msg ||
+          getErrorMessage(error);
+        console.log(
+          '[' + new Date().toISOString() + '] -',
+          `[WhatsApp Meta API] Failed to send to ${num}:`,
+          metaError
+        );
+        throw new Error(`Meta WhatsApp API error: ${metaError}`);
+      }
+    }
+
+    // Fallback to whatsapp-web.js client if Meta Cloud API is not configured
+    if (!this.isConnected) {
+      throw new Error('WhatsApp is not configured. Please save Phone Number ID and Access Token in Settings > Integrations > WhatsApp.');
+    }
+
     const chatId = `${num}@c.us`;
     let contentToSend: any = text;
     let options: any = {};

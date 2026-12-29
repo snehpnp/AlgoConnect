@@ -31,6 +31,8 @@ import { SystemSettings } from './pages/SystemSettings';
 import { AuditLogs } from './pages/AuditLogs';
 import { Profile } from './pages/Profile';
 import { LeadManagement } from './pages/LeadManagement';
+import { LeadCrawler } from './pages/LeadCrawler';
+import { LeadCrawlerHistory } from './pages/LeadCrawlerHistory';
 import { Toaster } from 'react-hot-toast';
 
 const RoleBasedRedirect = () => {
@@ -84,6 +86,8 @@ function App() {
                   <Route path="/templates/create" element={<TemplateEditor />} />
                   <Route path="/templates/:id/edit" element={<TemplateEditor />} />
                   <Route path="/consent" element={<ConsentManagement />} />
+                  <Route path="/lead-crawler" element={<LeadCrawler />} />
+                  <Route path="/lead-crawler/history" element={<LeadCrawlerHistory />} />
                   <Route path="/reports" element={<AnalyticsReports />} />
                 </Route>
 

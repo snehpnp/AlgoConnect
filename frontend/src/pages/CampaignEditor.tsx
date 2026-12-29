@@ -119,13 +119,22 @@ export const CampaignEditor = () => {
     }
 
     // Auto-fill the correct template ID based on type and channels
-    let finalCampaignData = { ...currentCampaign };
+    let finalCampaignData: any = { ...currentCampaign };
     if (finalCampaignData.type === 'EMAIL') {
       finalCampaignData.channels = ['EMAIL'];
     } else if (finalCampaignData.type === 'SMS') {
       finalCampaignData.channels = ['SMS'];
     } else if (finalCampaignData.type === 'WHATSAPP') {
       finalCampaignData.channels = ['WHATSAPP'];
+    }
+
+    // Prevent sending non-date schedule objects (e.g. { testFirstEmail }) to the backend Date field
+    if (finalCampaignData.schedule !== undefined && finalCampaignData.schedule !== null) {
+      if (typeof finalCampaignData.schedule === 'object' && !(finalCampaignData.schedule instanceof Date)) {
+        delete finalCampaignData.schedule;
+      } else if (finalCampaignData.schedule !== '' && isNaN(new Date(finalCampaignData.schedule).getTime())) {
+        delete finalCampaignData.schedule;
+      }
     }
 
     try {
@@ -297,15 +306,12 @@ export const CampaignEditor = () => {
                 </label>
                 <input
                   type="email"
-                  value={(currentCampaign as any).schedule?.testFirstEmail || ''}
+                  value={(currentCampaign as any).testFirstEmail || ''}
                   onChange={(e) =>
                     setCurrentCampaign({
                       ...currentCampaign,
-                      schedule: {
-                        ...((currentCampaign as any).schedule || {}),
-                        testFirstEmail: e.target.value,
-                        testFirstEmailSent: false,
-                      },
+                      testFirstEmail: e.target.value,
+                      testFirstEmailSent: false,
                     } as any)
                   }
                   placeholder="e.g. yourname@company.com (receives 1st email when campaign starts)"
