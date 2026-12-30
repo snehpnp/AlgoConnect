@@ -207,7 +207,7 @@ export const LeadCrawler: React.FC = () => {
         // non-fatal
       }
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to load Lead Finder state');
+      toast.error(err?.response?.data?.message || 'Failed to load Lead Crawler state');
     } finally {
       setLoading(false);
     }
@@ -512,7 +512,7 @@ export const LeadCrawler: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="page-title flex items-center gap-2.5">
               <Radar className="h-7 w-7 text-blue-600 shrink-0" />
-              <span>Lead Finder</span>
+              <span>Lead Crawler</span>
             </h1>
           </div>
           <p className="text-sm text-slate-500 mt-1">

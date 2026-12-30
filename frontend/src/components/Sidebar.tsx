@@ -55,7 +55,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, setIsOpen, isCollapsed
       allowedRoles: ['System Admin', 'Growth Operator', 'Compliance Admin', 'Sales Rep'],
     },
     {
-      name: 'Lead Finder',
+      name: 'Lead Crawler',
       path: '/lead-crawler',
       icon: <Radar className="h-5 w-5" />,
       allowedRoles: ['System Admin', 'Growth Operator', 'Compliance Admin'],
