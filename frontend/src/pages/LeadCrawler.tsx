@@ -141,9 +141,9 @@ export const LeadCrawler: React.FC = () => {
   const [groqApiKey, setGroqApiKey] = useState('');
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [serperApiKey, setSerperApiKey] = useState('');
-  const [ollamaModel, setOllamaModel] = useState('llama3.2');
+  const [ollamaModel] = useState('llama3.2');
   const [showKeys, setShowKeys] = useState({ gemini: false, groq: false, serper: false });
-  const [envFlags, setEnvFlags] = useState({ groq: false, gemini: false, serper: false });
+  const [, setEnvFlags] = useState({ groq: false, gemini: false, serper: false });
   const [savedKeyMasks, setSavedKeyMasks] = useState({ gemini: '', groq: '', serper: '' });
 
   const [stats, setStats] = useState<CrawlerStats>(DEFAULT_STATS);

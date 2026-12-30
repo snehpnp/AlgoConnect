@@ -4,8 +4,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Database,
   Download,
   ExternalLink,
