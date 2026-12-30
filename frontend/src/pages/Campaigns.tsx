@@ -21,6 +21,8 @@ export const Campaigns: React.FC = () => {
 
   // Modals state
   const [isLeadsModalOpen, setIsLeadsModalOpen] = useState(false);
+  const [deleteCampaignId, setDeleteCampaignId] = useState<number | null>(null);
+  const [deletingCampaign, setDeletingCampaign] = useState(false);
 
   // Engine Logs state
   const [isEngineLogsModalOpen, setIsEngineLogsModalOpen] = useState(false);
@@ -103,16 +105,24 @@ export const Campaigns: React.FC = () => {
     fetchCampaigns();
   }, []);
 
-  const handleDelete = async (id: number) => {
-    if (!window.confirm('Are you sure you want to delete this campaign?')) return;
-    try {
-      await campaignService.deleteCampaign(id);
-      toast.success('Campaign deleted');
-      fetchCampaigns();
-    } catch (err) {
-      toast.error('Failed to delete campaign');
-    }
+  const handleDelete = (id: number) => {
+    setDeleteCampaignId(id);
     setOpenMenuId(null);
+  };
+
+  const confirmDeleteCampaign = async () => {
+    if (!deleteCampaignId) return;
+    setDeletingCampaign(true);
+    try {
+      await campaignService.deleteCampaign(deleteCampaignId);
+      toast.success('Campaign deleted');
+      setDeleteCampaignId(null);
+      fetchCampaigns();
+    } catch {
+      toast.error('Failed to delete campaign');
+    } finally {
+      setDeletingCampaign(false);
+    }
   };
 
   const toggleCampaignStatus = async (campaign: Campaign) => {
@@ -1182,6 +1192,50 @@ export const Campaigns: React.FC = () => {
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteCampaignId !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          onClick={() => !deletingCampaign && setDeleteCampaignId(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4 border border-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Delete Campaign?</h3>
+                <p className="text-sm text-slate-500 mt-1">
+                  Are you sure you want to delete this campaign? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteCampaignId(null)}
+                disabled={deletingCampaign}
+                className="btn-secondary !h-[38px] !min-h-[38px] !px-4 !py-0 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteCampaign}
+                disabled={deletingCampaign}
+                className="btn-danger !h-[38px] !min-h-[38px] !px-4 !py-0 text-sm"
+              >
+                {deletingCampaign ? 'Deleting...' : 'Delete'}
+              </button>
             </div>
           </div>
         </div>

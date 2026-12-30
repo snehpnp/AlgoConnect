@@ -385,7 +385,7 @@ export const getCampaignConnectedLeads = asyncHandler(async (req: Request, res: 
 });
 
 export const createCampaign = asyncHandler(async (req: Request, res: Response) => {
-  const { name, type, status, segmentIds, leadIds, description, channels, schedule, emailTemplateId, whatsappTemplateId, smsTemplateId } = req.body;
+  const { name, type, status, segmentIds, leadIds, description, channels, schedule, emailTemplateId, whatsappTemplateId, smsTemplateId, testFirstEmail } = req.body;
 
   if (!name || !type) {
     throw new Error('Name and type are required');
@@ -408,7 +408,9 @@ export const createCampaign = asyncHandler(async (req: Request, res: Response) =
     schedule: parsedSchedule,
     emailTemplateId: emailTemplateId ? parseInt(emailTemplateId) : null,
     whatsappTemplateId: whatsappTemplateId ? parseInt(whatsappTemplateId) : null,
-    smsTemplateId: smsTemplateId ? parseInt(smsTemplateId) : null
+    smsTemplateId: smsTemplateId ? parseInt(smsTemplateId) : null,
+    testFirstEmail: testFirstEmail ? String(testFirstEmail).trim() : null,
+    testFirstEmailSent: false,
   };
 
   // If segments are assigned, automatically fetch and connect all matching leads
