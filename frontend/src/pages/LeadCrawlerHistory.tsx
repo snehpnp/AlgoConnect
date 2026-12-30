@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Database,
@@ -31,11 +32,12 @@ export const LeadCrawlerHistory: React.FC = () => {
   const [search, setSearch] = useState('');
   const [importedFilter, setImportedFilter] = useState<'all' | 'false' | 'true'>('all');
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
+  const [limit, setLimit] = useState(10);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [inspectLead, setInspectLead] = useState<CrawledLead | null>(null);
 
   // Debounce search
   useEffect(() => {
@@ -129,15 +131,6 @@ export const LeadCrawlerHistory: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <Link
-              to="/lead-crawler"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-blue-600 transition-colors"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Lead Finder
-            </Link>
-          </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="page-title flex items-center gap-2.5">
               <Database className="h-7 w-7 text-blue-600 shrink-0" />
@@ -153,6 +146,13 @@ export const LeadCrawlerHistory: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            to="/lead-crawler"
+            className="btn-secondary !h-[40px] !min-h-[40px] !px-4 !py-0 whitespace-nowrap"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back</span>
+          </Link>
           <button
             onClick={fetchHistory}
             disabled={loading}
@@ -196,39 +196,42 @@ export const LeadCrawlerHistory: React.FC = () => {
       {/* Main Card */}
       <div className="card !p-0 overflow-hidden">
         {/* Toolbar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-slate-100 bg-white">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-slate-100 bg-slate-50/40">
           <div className="flex flex-wrap items-center gap-3 flex-1">
             <div className="relative flex-1 min-w-[240px] max-w-md">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Search website, domain, keyword, location..."
-                className="input-field !pl-9 !h-[40px] !py-1.5 text-sm w-full"
+                className="input-base !h-[40px] !min-h-[40px] !py-0 !pl-10 !pr-8 text-xs w-full bg-white"
               />
               {searchInput && (
                 <button
                   onClick={() => setSearchInput('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 z-10"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
 
-            <select
-              value={importedFilter}
-              onChange={(e) => {
-                setImportedFilter(e.target.value as 'all' | 'false' | 'true');
-                setPage(1);
-              }}
-              className="input-field !h-[40px] !py-1.5 text-sm w-auto"
-            >
-              <option value="all">All Status</option>
-              <option value="false">Not Imported</option>
-              <option value="true">Already Imported</option>
-            </select>
+            <div className="relative">
+              <select
+                value={importedFilter}
+                onChange={(e) => {
+                  setImportedFilter(e.target.value as 'all' | 'false' | 'true');
+                  setPage(1);
+                }}
+                className="input-base !h-[40px] !min-h-[40px] !py-0 !pl-3.5 !pr-9 text-xs w-44 appearance-none bg-white cursor-pointer"
+              >
+                <option value="all">All Status</option>
+                <option value="false">Not Imported</option>
+                <option value="true">Already Imported</option>
+              </select>
+              <ChevronDown className="h-4 w-4 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+            </div>
           </div>
 
           {selectedIds.size > 0 && (
@@ -264,16 +267,18 @@ export const LeadCrawlerHistory: React.FC = () => {
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                     />
                   </th>
-                  <th className="py-3.5 px-3">Website / Domain</th>
-                  <th className="py-3.5 px-3">Keyword</th>
-                  <th className="py-3.5 px-3">Contacts</th>
-                  <th className="py-3.5 px-3">Location</th>
-                  <th className="py-3.5 px-3">Crawled At</th>
-                  <th className="py-3.5 pl-3 pr-5 text-right">Status</th>
+                  <th className="py-3.5 px-2 w-12 whitespace-nowrap">S.No</th>
+                  <th className="py-3.5 px-3 whitespace-nowrap">Website / Domain</th>
+                  <th className="py-3.5 px-3 whitespace-nowrap">Keyword</th>
+                  <th className="py-3.5 px-3 whitespace-nowrap">Contacts</th>
+                  <th className="py-3.5 px-3 whitespace-nowrap">Location</th>
+                  <th className="py-3.5 px-3 whitespace-nowrap">Crawled At</th>
+                  <th className="py-3.5 px-3 whitespace-nowrap">Status</th>
+                  <th className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {leads.map((ld) => {
+                {leads.map((ld, idx) => {
                   const emails = Array.isArray(ld.emails) ? ld.emails : [];
                   const phones = Array.isArray(ld.phones) ? ld.phones : [];
                   const wa = Array.isArray(ld.whatsappNumbers) ? ld.whatsappNumbers : [];
@@ -292,6 +297,9 @@ export const LeadCrawlerHistory: React.FC = () => {
                           onChange={() => toggleSelectOne(ld.id)}
                           className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-40"
                         />
+                      </td>
+                      <td className="py-3.5 px-2 align-top text-xs font-semibold text-slate-400 tabular-nums">
+                        {(page - 1) * limit + idx + 1}
                       </td>
                       <td className="py-3.5 px-3 align-top max-w-[280px]">
                         <div className="font-semibold text-slate-900 truncate">
@@ -356,7 +364,7 @@ export const LeadCrawlerHistory: React.FC = () => {
                             })
                           : '—'}
                       </td>
-                      <td className="py-3.5 pl-3 pr-5 align-top text-right whitespace-nowrap">
+                      <td className="py-3.5 px-3 align-top whitespace-nowrap">
                         {ld.isImported ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                             <CheckCircle2 className="h-3 w-3" />
@@ -368,6 +376,15 @@ export const LeadCrawlerHistory: React.FC = () => {
                           </span>
                         )}
                       </td>
+                      <td className="py-3.5 pl-3 pr-5 align-top text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setInspectLead(ld)}
+                          className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                        >
+                          Details
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -378,50 +395,174 @@ export const LeadCrawlerHistory: React.FC = () => {
 
         {/* Pagination Footer */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 border-t border-slate-200 bg-slate-50/70 text-xs text-slate-600">
-          <div className="flex items-center gap-3">
-            <span>
-              Showing <strong className="text-slate-900">{startIdx}</strong>–
-              <strong className="text-slate-900">{endIdx}</strong> of{' '}
-              <strong className="text-slate-900">{total}</strong> leads
-            </span>
-            <select
-              value={limit}
-              onChange={(e) => {
-                setLimit(Number(e.target.value));
-                setPage(1);
-              }}
-              className="border border-slate-200 rounded-md bg-white px-2 py-1 text-xs text-slate-700"
-            >
-              <option value={10}>10 / page</option>
-              <option value={20}>20 / page</option>
-              <option value={50}>50 / page</option>
-              <option value={100}>100 / page</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
+              type="button"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1 || loading}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Prev
+              Previous
             </button>
-            <span className="px-2 font-medium text-slate-700">
-              Page {page} of {totalPages}
-            </span>
+            {(() => {
+              const items: Array<number | '...'> = [];
+              if (totalPages <= 7) {
+                for (let i = 1; i <= totalPages; i++) items.push(i);
+              } else {
+                items.push(1);
+                if (page > 3) items.push('...');
+                const start = Math.max(2, page - 1);
+                const end = Math.min(totalPages - 1, page + 1);
+                for (let i = start; i <= end; i++) items.push(i);
+                if (page < totalPages - 2) items.push('...');
+                items.push(totalPages);
+              }
+              return items.map((item, idx) =>
+                item === '...' ? (
+                  <span key={`ellipsis-${idx}`} className="px-2 py-1.5 text-slate-400 select-none">
+                    ...
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setPage(item)}
+                    disabled={loading}
+                    className={`min-w-[32px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      page === item
+                        ? 'border-blue-500 bg-blue-50 text-blue-600'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                )
+              );
+            })()}
             <button
+              type="button"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={page >= totalPages || loading}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
               Next
-              <ChevronRight className="h-3.5 w-3.5" />
             </button>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <span className="text-slate-500">
+              Showing <strong className="text-slate-800">{startIdx}</strong>–
+              <strong className="text-slate-800">{endIdx}</strong> of{' '}
+              <strong className="text-slate-800">{total}</strong>
+            </span>
+            <div className="relative">
+              <select
+                value={limit}
+                onChange={(e) => {
+                  setLimit(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="border border-slate-200 rounded-lg bg-white pl-3 pr-7 py-1.5 text-xs font-semibold text-slate-700 appearance-none cursor-pointer focus:outline-none focus:border-blue-500"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Lead Details Modal */}
+      {inspectLead && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          onClick={() => setInspectLead(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-xl p-6 space-y-4 border border-slate-100 max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold text-slate-900 truncate">
+                  {inspectLead.websiteName || inspectLead.domain}
+                </h3>
+                <a
+                  href={inspectLead.websiteUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1 mt-0.5"
+                >
+                  {inspectLead.domain}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectLead(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {inspectLead.businessSummary && (
+              <p className="text-sm text-slate-600 leading-relaxed">{inspectLead.businessSummary}</p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
+                <div className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Emails</div>
+                {Array.isArray(inspectLead.emails) && inspectLead.emails.length > 0 ? (
+                  inspectLead.emails.map((em) => (
+                    <div key={em} className="text-slate-800 break-all">{em}</div>
+                  ))
+                ) : (
+                  <div className="text-slate-400">—</div>
+                )}
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
+                <div className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Phones</div>
+                {Array.isArray(inspectLead.phones) && inspectLead.phones.length > 0 ? (
+                  inspectLead.phones.map((ph) => (
+                    <div key={ph} className="text-slate-800">{ph}</div>
+                  ))
+                ) : (
+                  <div className="text-slate-400">—</div>
+                )}
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
+                <div className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">WhatsApp</div>
+                {Array.isArray(inspectLead.whatsappNumbers) && inspectLead.whatsappNumbers.length > 0 ? (
+                  inspectLead.whatsappNumbers.map((w) => (
+                    <div key={w} className="text-emerald-700 font-medium">{w}</div>
+                  ))
+                ) : (
+                  <div className="text-slate-400">—</div>
+                )}
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
+                <div className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">Location</div>
+                <div className="text-slate-800">{inspectLead.locationAddress || inspectLead.country || '—'}</div>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center pt-3 border-t border-slate-100 text-xs text-slate-500">
+              <span>Keyword: <strong className="text-slate-700">{inspectLead.sourceKeyword || '—'}</strong></span>
+              <button
+                type="button"
+                onClick={() => setInspectLead(null)}
+                className="btn-secondary !py-1.5 !min-h-[36px]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -77,7 +77,7 @@ const DEFAULT_STATS: CrawlerStats = {
   activeWorkers: 0,
 };
 
-const TARGET_PRESETS = [25, 50, 100, 250, 500, 1000, 5000, 10000];
+const TARGET_PRESETS = [5, 25, 50, 100, 250, 500, 1000, 5000, 10000];
 
 /* const statusBadgeClass = (status: string) => {
   switch (status) {
@@ -132,6 +132,7 @@ export const LeadCrawler: React.FC = () => {
   const [showPagesInfo, setShowPagesInfo] = useState(false);
   const [showPipelineInfo, setShowPipelineInfo] = useState(false);
   const [showActivityInfo, setShowActivityInfo] = useState(false);
+  const [showKeywordInfo, setShowKeywordInfo] = useState(false);
   const [keyInfoModal, setKeyInfoModal] = useState<'gemini' | 'groq' | 'serper' | null>(null);
   const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
   const [countrySearch, setCountrySearch] = useState('');
@@ -164,7 +165,8 @@ export const LeadCrawler: React.FC = () => {
   const fetchState = useCallback(async () => {
     try {
       const data = await leadCrawlerService.getState();
-      setStatus(data.status || 'idle');
+      const isLiveJob = data.status === 'running' || data.status === 'paused';
+      setStatus(isLiveJob ? data.status : 'idle');
       setSeedKeyword('');
       setTargetCountry('India');
       setTargetLimit(25);
@@ -175,10 +177,17 @@ export const LeadCrawler: React.FC = () => {
       } else {
         setAiProvider('gemini');
       }
-      setStats(data.stats || DEFAULT_STATS);
-      setKeywords(data.keywords || []);
-      setActivity(data.activity || []);
-      setLeads(data.leads || []);
+      if (isLiveJob) {
+        setStats(data.stats || DEFAULT_STATS);
+        setKeywords(data.keywords || []);
+        setActivity(data.activity || []);
+        setLeads(data.leads || []);
+      } else {
+        setStats(DEFAULT_STATS);
+        setKeywords([]);
+        setActivity([]);
+        setLeads([]);
+      }
       setEnvFlags({
         groq: Boolean(data.envHasGroq),
         gemini: Boolean(data.envHasGemini),
@@ -327,7 +336,9 @@ export const LeadCrawler: React.FC = () => {
   const confirmReset = async () => {
     setBusyAction('reset');
     try {
-      await leadCrawlerService.reset();
+      if (status === 'running' || status === 'paused') {
+        await leadCrawlerService.stop();
+      }
       setLeads([]);
       setKeywords([]);
       setActivity([]);
@@ -340,9 +351,9 @@ export const LeadCrawler: React.FC = () => {
       setScraperMode('hybrid');
       setConcurrency(2);
       setShowResetModal(false);
-      toast.success('Lead Finder data reset');
+      toast.success('Screen cleared (previous leads are safe in history)');
     } catch {
-      toast.error('Failed to reset crawler');
+      toast.error('Failed to reset view');
     } finally {
       setBusyAction(null);
     }
@@ -555,8 +566,16 @@ export const LeadCrawler: React.FC = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             <div className="lg:col-span-6 min-w-0">
-              <label className="flex items-center h-5 text-xs font-semibold text-slate-600 mb-1.5 whitespace-nowrap">
-                Search keyword
+              <label className="flex items-center gap-1.5 h-5 text-xs font-semibold text-slate-600 mb-1.5 whitespace-nowrap">
+                <span>Search keyword</span>
+                <button
+                  type="button"
+                  onClick={() => setShowKeywordInfo(true)}
+                  title="View example keywords"
+                  className="text-slate-400 hover:text-blue-600 transition-colors"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
               </label>
               <div className="relative">
                 <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
@@ -1708,6 +1727,103 @@ export const LeadCrawler: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowCrawlerInfo(false)}
+                className="btn-primary !px-5 !py-2 !min-h-[38px]"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Search Keyword Examples Modal */}
+      {showKeywordInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          onClick={() => setShowKeywordInfo(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 border border-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Info className="h-5 w-5 text-indigo-600 shrink-0" />
+                <h3 className="text-lg font-bold text-slate-900 leading-snug">
+                  {infoLang === 'hi' ? 'Example Search Keywords' : 'Example Search Keywords'}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('en')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'en' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('hi')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'hi' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Hindi
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowKeywordInfo(false)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              {infoLang === 'hi'
+                ? 'Kisi bhi keyword par click karke seedha search box mein fill karein:'
+                : 'Click any keyword below to use it directly in the search box:'}
+            </p>
+
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {[
+                { field: 'Finance / SEBI RA', kw: 'SEBI registered research analyst INH contact' },
+                { field: 'Finance / SEBI IA', kw: 'SEBI registered investment adviser INA India' },
+                { field: 'Algo Trading', kw: 'algorithmic trading advisory firm India' },
+                { field: 'IT / Tech Hiring', kw: 'MERN stack developer hiring company' },
+                { field: 'SaaS / Software', kw: 'B2B CRM software providers for startups' },
+                { field: 'Healthcare', kw: 'dental clinic implant specialist contact' },
+                { field: 'Solar / Energy', kw: 'commercial solar panel installation company' },
+                { field: 'Real Estate', kw: 'luxury real estate consultancy firm' },
+                { field: 'Digital Marketing', kw: 'performance marketing agency B2B contact' },
+                { field: 'Logistics', kw: 'freight forwarding logistics company India' },
+              ].map((item) => (
+                <button
+                  key={item.kw}
+                  type="button"
+                  onClick={() => {
+                    setSeedKeyword(item.kw);
+                    setShowKeywordInfo(false);
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-blue-50 hover:border-blue-200 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="text-xs font-medium text-slate-800">{item.kw}</span>
+                  <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full shrink-0">
+                    {item.field}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowKeywordInfo(false)}
                 className="btn-primary !px-5 !py-2 !min-h-[38px]"
               >
                 Got it

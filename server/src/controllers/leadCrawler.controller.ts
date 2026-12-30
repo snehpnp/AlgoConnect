@@ -6,7 +6,7 @@ import { leadCrawlerEngine } from '../services/leadCrawlerEngine.service';
 import { inferCountry } from '../services/leadCrawlerUtils';
 
 const EXPORT_HEADERS = [
-  'ID',
+  'S.No',
   'Website Name',
   'Website URL',
   'Domain',
@@ -30,7 +30,27 @@ const EXPORT_HEADERS = [
   'Scraped At',
 ];
 
-const joinList = (val: any): string => (Array.isArray(val) ? val.join('; ') : '');
+const joinList = (val: any): string =>
+  Array.isArray(val) && val.length > 0 ? val.join('; ') : '-';
+
+const formatScrapedAt = (val: any): string => {
+  if (!val) return '-';
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return '-';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  }).formatToParts(d);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  const hh = get('hour') === '00' ? '12' : get('hour');
+  return `${get('day')}-${get('month')}-${get('year')} ${hh}:${get('minute')}:${get('second')} ${get('dayPeriod').toUpperCase()}`.trim();
+};
 
 const csvEscape = (value: any): string => {
   const s = String(value ?? '');
@@ -146,7 +166,8 @@ export const exportCrawlerCsv = asyncHandler(async (_req: Request, res: Response
   const { leads, slug } = await getExportLeads();
   const rows = [EXPORT_HEADERS.map(csvEscape).join(',')];
 
-  for (const ld of leads) {
+  for (let idx = 0; idx < leads.length; idx++) {
+    const ld = leads[idx];
     const country = ld.country || inferCountry({
       locationAddress: ld.locationAddress,
       phones: Array.isArray(ld.phones) ? ld.phones : [],
@@ -154,7 +175,7 @@ export const exportCrawlerCsv = asyncHandler(async (_req: Request, res: Response
     });
     rows.push(
       [
-        ld.id,
+        idx + 1,
         ld.websiteName,
         ld.websiteUrl,
         ld.domain,
@@ -175,7 +196,7 @@ export const exportCrawlerCsv = asyncHandler(async (_req: Request, res: Response
         ld.pagesCrawled,
         joinList(ld.discoveredKeywords),
         ld.isImported ? 'Yes' : 'No',
-        ld.createdAt ? new Date(ld.createdAt).toISOString() : '',
+        formatScrapedAt(ld.createdAt),
       ]
         .map(csvEscape)
         .join(',')
@@ -207,14 +228,15 @@ export const exportCrawlerExcel = asyncHandler(async (_req: Request, res: Respon
   };
   headerRow.alignment = { vertical: 'middle', horizontal: 'left' };
 
-  for (const ld of leads) {
+  for (let idx = 0; idx < leads.length; idx++) {
+    const ld = leads[idx];
     const country = ld.country || inferCountry({
       locationAddress: ld.locationAddress,
       phones: Array.isArray(ld.phones) ? ld.phones : [],
       domain: ld.domain,
     });
     sheet.addRow([
-      ld.id,
+      idx + 1,
       ld.websiteName,
       ld.websiteUrl,
       ld.domain,
@@ -235,7 +257,7 @@ export const exportCrawlerExcel = asyncHandler(async (_req: Request, res: Respon
       ld.pagesCrawled,
       joinList(ld.discoveredKeywords),
       ld.isImported ? 'Yes' : 'No',
-      ld.createdAt ? new Date(ld.createdAt).toISOString() : '',
+      formatScrapedAt(ld.createdAt),
     ]);
   }
 
@@ -414,7 +436,8 @@ export const exportHistoryCrawledCsv = asyncHandler(async (req: Request, res: Re
 
   const rows = [EXPORT_HEADERS.map(csvEscape).join(',')];
 
-  for (const ld of leads) {
+  for (let idx = 0; idx < leads.length; idx++) {
+    const ld = leads[idx];
     const country = ld.country || inferCountry({
       locationAddress: ld.locationAddress,
       phones: Array.isArray(ld.phones) ? ld.phones : [],
@@ -422,7 +445,7 @@ export const exportHistoryCrawledCsv = asyncHandler(async (req: Request, res: Re
     });
     rows.push(
       [
-        ld.id,
+        idx + 1,
         ld.websiteName,
         ld.websiteUrl,
         ld.domain,
@@ -443,7 +466,7 @@ export const exportHistoryCrawledCsv = asyncHandler(async (req: Request, res: Re
         ld.pagesCrawled,
         joinList(ld.discoveredKeywords),
         ld.isImported ? 'Yes' : 'No',
-        ld.createdAt ? new Date(ld.createdAt).toISOString() : '',
+        formatScrapedAt(ld.createdAt),
       ]
         .map(csvEscape)
         .join(',')

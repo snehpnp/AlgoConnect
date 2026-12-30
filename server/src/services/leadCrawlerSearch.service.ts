@@ -190,7 +190,9 @@ export class SearchEngineService {
         (excludeSample ? `Do NOT repeat these already-listed domains: ${excludeSample}\n` : '') +
         `Return ONLY valid JSON: {"urls": ["https://example.com", ...]}\n` +
         `Strict rules:\n` +
-        `- Stay strictly faithful to the exact words and domain meaning of "${query}". Do NOT drift into unrelated industries or substitute synonyms (for example, if the query says "algo", treat it as algorithmic/software/trading/tech — NOT architectural/building/acoustic panels unless those words are explicitly in the query).\n` +
+        `- Stay strictly faithful to the exact words and domain meaning of "${query}". Do NOT drift into unrelated industries.\n` +
+        `- Prioritize independent small-to-mid-size businesses, boutique firms, and specialist service providers with direct contact details.\n` +
+        `- Skip mega-corporations, mass-market consumer apps, giant banks/enterprises, and large directory/aggregator portals.\n` +
         `- Only official company/business websites with NO spaces in the URL.\n` +
         `- Strictly skip wikipedia, youtube, facebook, instagram, linkedin, twitter, x, reddit, quora, justdial, indiamart, zoominfo, amazon, flipkart, or adult sites.\n` +
         `- Only include real active domains you are confident exist.`;
