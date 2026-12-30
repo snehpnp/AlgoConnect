@@ -135,7 +135,7 @@ export const LeadCrawlerHistory: React.FC = () => {
               className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-blue-600 transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Lead Crawler
+              Back to Lead Finder
             </Link>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

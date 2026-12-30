@@ -45,8 +45,8 @@ export class SearchEngineService {
     this.lastSearchTs = Date.now();
   }
 
-  private async searchSerper(query: string, maxResults = 25): Promise<string[]> {
-    if (!this.serperApiKey) return [];
+  private async searchSerper(query: string, maxResults = 25): Promise<{ urls: string[]; note?: string }> {
+    if (!this.serperApiKey) return { urls: [] };
     const urls: string[] = [];
     const pages = Math.max(1, Math.min(3, Math.ceil(maxResults / 10)));
 
@@ -67,11 +67,13 @@ export class SearchEngineService {
         for (const item of organic) {
           if (item?.link) urls.push(String(item.link));
         }
-      } catch {
-        break;
+      } catch (err: any) {
+        const status = err?.response?.status;
+        const msg = err?.response?.data?.message || err?.message || 'Serper error';
+        return { urls, note: status ? `Serper HTTP ${status}: ${msg}` : `Serper: ${msg}` };
       }
     }
-    return urls;
+    return { urls };
   }
 
   private async searchBrave(query: string, maxResults = 25): Promise<{ urls: string[]; note?: string }> {
@@ -235,7 +237,9 @@ export class SearchEngineService {
     const notes: string[] = [];
 
     if (this.serperApiKey) {
-      rawUrls = await this.searchSerper(keyword, maxResults);
+      const serper = await this.searchSerper(keyword, maxResults);
+      rawUrls = serper.urls;
+      if (serper.note) notes.push(serper.note);
       if (rawUrls.length > 0) engineUsed = 'Serper';
     }
     if (rawUrls.length === 0 && this.geminiApiKey) {

@@ -19,6 +19,7 @@ export interface StartCrawlParams {
   geminiApiKey?: string;
   serperApiKey?: string;
   ollamaModel?: string;
+  country?: string;
   userId?: number;
 }
 
@@ -32,6 +33,7 @@ class LeadCrawlerEngine {
   private currentJobId: number | null = null;
   private status = 'idle'; // idle | running | paused | completed | stopped | error
   private seedKeyword = '';
+  private targetCountry = '';
   private targetLimit = 50;
   private aiProvider = 'auto';
   private scraperMode = 'hybrid';
@@ -343,6 +345,7 @@ class LeadCrawlerEngine {
 
     const jobId = this.currentJobId!;
     this.seedKeyword = seedKeyword;
+    this.targetCountry = (params.country || '').trim();
     this.targetLimit = targetLimit;
     this.aiProvider = aiProvider;
     this.scraperMode = scraperMode;
@@ -355,7 +358,7 @@ class LeadCrawlerEngine {
 
     await this.log(
       'system',
-      `Autopilot started for seed '${seedKeyword}' (Target: ${targetLimit} websites, Mode: ${scraperMode}, Workers: ${concurrency}).`
+      `Autopilot started for seed '${seedKeyword}'${this.targetCountry ? ` [Country: ${this.targetCountry}]` : ''} (Target: ${targetLimit} websites, Mode: ${scraperMode}, Workers: ${concurrency}).`
     );
     await this.broadcastStatus();
 
@@ -493,9 +496,13 @@ class LeadCrawlerEngine {
       }
 
       consecutiveEmpty = 0;
-      await this.log('search', `Searching web for '${kwRow.keyword}'...`);
+      const searchKw =
+        this.targetCountry && !kwRow.keyword.toLowerCase().includes(this.targetCountry.toLowerCase())
+          ? `${kwRow.keyword} ${this.targetCountry}`
+          : kwRow.keyword;
+      await this.log('search', `Searching web for '${searchKw}'...`);
       const items = await this.searchEngine.searchKeyword(
-        kwRow.keyword,
+        searchKw,
         this.knownDomains,
         25,
         async (lvl, msg) => this.log(lvl, msg)
@@ -634,6 +641,16 @@ class LeadCrawlerEngine {
               domain: payload.domain,
               explicitCountry: payload.country,
             });
+            if (
+              this.targetCountry &&
+              country.trim().toLowerCase() !== this.targetCountry.toLowerCase()
+            ) {
+              await this.log(
+                'warn',
+                `Skipped ${payload.domain} (country "${country || 'Unknown'}" ≠ "${this.targetCountry}")`
+              );
+              return;
+            }
             savedLead = await (prisma as any).crawledLead.create({
               data: {
                 jobId,

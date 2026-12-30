@@ -65,6 +65,7 @@ export const startCrawler = asyncHandler(async (req: Request, res: Response) => 
     geminiApiKey,
     serperApiKey,
     ollamaModel,
+    country,
   } = req.body || {};
 
   if (!seedKeyword || !String(seedKeyword).trim()) {
@@ -83,6 +84,7 @@ export const startCrawler = asyncHandler(async (req: Request, res: Response) => 
     geminiApiKey: geminiApiKey ? String(geminiApiKey) : undefined,
     serperApiKey: serperApiKey ? String(serperApiKey) : undefined,
     ollamaModel: ollamaModel ? String(ollamaModel) : undefined,
+    country: country ? String(country).trim() : undefined,
     userId: req.user?.id,
   });
 

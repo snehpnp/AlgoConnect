@@ -85,6 +85,7 @@ export interface StartCrawlerPayload {
   geminiApiKey?: string;
   serperApiKey?: string;
   ollamaModel?: string;
+  country?: string;
 }
 
 export const leadCrawlerService = {

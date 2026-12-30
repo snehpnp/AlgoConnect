@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   Globe,
+  Info,
   Loader2,
   Mail,
   MapPin,
@@ -37,6 +38,31 @@ import {
   type CrawlerKeyword,
   type CrawlerStats,
 } from '../services/leadCrawler.service';
+
+const ISO_REGION_CODES = [
+  'AF','AL','DZ','AD','AO','AG','AR','AM','AU','AT','AZ','BS','BH','BD','BB','BY','BE','BZ','BJ','BT',
+  'BO','BA','BW','BR','BN','BG','BF','BI','CV','KH','CM','CA','CF','TD','CL','CN','CO','KM','CG','CD',
+  'CR','CI','HR','CU','CY','CZ','DK','DJ','DM','DO','EC','EG','SV','GQ','ER','EE','SZ','ET','FJ','FI',
+  'FR','GA','GM','GE','DE','GH','GR','GD','GT','GN','GW','GY','HT','HN','HU','IS','IN','ID','IR','IQ',
+  'IE','IL','IT','JM','JP','JO','KZ','KE','KI','KP','KR','KW','KG','LA','LV','LB','LS','LR','LY','LI',
+  'LT','LU','MG','MW','MY','MV','ML','MT','MH','MR','MU','MX','FM','MD','MC','MN','ME','MA','MZ','MM',
+  'NA','NR','NP','NL','NZ','NI','NE','NG','MK','NO','OM','PK','PW','PA','PG','PY','PE','PH','PL','PT',
+  'QA','RO','RU','RW','KN','LC','VC','WS','SM','ST','SA','SN','RS','SC','SL','SG','SK','SI','SB','SO',
+  'ZA','SS','ES','LK','SD','SR','SE','CH','SY','TW','TJ','TZ','TH','TL','TG','TO','TT','TN','TR','TM',
+  'TV','UG','UA','AE','GB','US','UY','UZ','VU','VA','VE','VN','YE','ZM','ZW',
+];
+
+const WORLD_COUNTRIES: string[] = (() => {
+  try {
+    const dn = new Intl.DisplayNames(['en'], { type: 'region' });
+    return ISO_REGION_CODES
+      .map((code) => dn.of(code) || code)
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+  } catch {
+    return ['India', 'United States', 'United Kingdom', 'United Arab Emirates', 'Canada', 'Australia', 'Singapore', 'Germany'];
+  }
+})();
 
 const DEFAULT_STATS: CrawlerStats = {
   leadsCount: 0,
@@ -93,13 +119,23 @@ export const LeadCrawler: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<string>('idle');
   const [seedKeyword, setSeedKeyword] = useState('');
-  const [targetLimit, setTargetLimit] = useState(50);
-  const [aiProvider, setAiProvider] = useState('auto');
+  const [targetCountry, setTargetCountry] = useState('India');
+  const [targetLimit, setTargetLimit] = useState(25);
+  const [aiProvider, setAiProvider] = useState('gemini');
   const [scraperMode, setScraperMode] = useState('hybrid');
-  const [concurrency, setConcurrency] = useState(4);
+  const [concurrency, setConcurrency] = useState(2);
   const [maxSubpages, setMaxSubpages] = useState(5);
   const [freshStart, setFreshStart] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showCrawlerInfo, setShowCrawlerInfo] = useState(false);
+  const [showWorkersInfo, setShowWorkersInfo] = useState(false);
+  const [showPagesInfo, setShowPagesInfo] = useState(false);
+  const [showPipelineInfo, setShowPipelineInfo] = useState(false);
+  const [showActivityInfo, setShowActivityInfo] = useState(false);
+  const [keyInfoModal, setKeyInfoModal] = useState<'gemini' | 'groq' | 'serper' | null>(null);
+  const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
+  const [countrySearch, setCountrySearch] = useState('');
+  const [infoLang, setInfoLang] = useState<'en' | 'hi'>('hi');
 
   const [groqApiKey, setGroqApiKey] = useState('');
   const [geminiApiKey, setGeminiApiKey] = useState('');
@@ -129,11 +165,16 @@ export const LeadCrawler: React.FC = () => {
     try {
       const data = await leadCrawlerService.getState();
       setStatus(data.status || 'idle');
-      if (data.seedKeyword) setSeedKeyword(data.seedKeyword);
-      if (data.targetLimit) setTargetLimit(data.targetLimit);
-      if (data.aiProvider) setAiProvider(data.aiProvider);
-      if (data.scraperMode) setScraperMode(data.scraperMode);
-      if (data.concurrency) setConcurrency(data.concurrency);
+      setSeedKeyword('');
+      setTargetCountry('India');
+      setTargetLimit(25);
+      setScraperMode('hybrid');
+      setConcurrency(2);
+      if (data.aiProvider && (data.aiProvider === 'gemini' || data.aiProvider === 'groq')) {
+        setAiProvider(data.aiProvider);
+      } else {
+        setAiProvider('gemini');
+      }
       setStats(data.stats || DEFAULT_STATS);
       setKeywords(data.keywords || []);
       setActivity(data.activity || []);
@@ -157,7 +198,7 @@ export const LeadCrawler: React.FC = () => {
         // non-fatal
       }
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to load Lead Crawler state');
+      toast.error(err?.response?.data?.message || 'Failed to load Lead Finder state');
     } finally {
       setLoading(false);
     }
@@ -208,7 +249,7 @@ export const LeadCrawler: React.FC = () => {
 
   const handleStart = async () => {
     if (!seedKeyword.trim()) {
-      toast.error('Please enter a seed keyword');
+      toast.error('Please enter a search keyword');
       return;
     }
     setBusyAction('start');
@@ -225,6 +266,7 @@ export const LeadCrawler: React.FC = () => {
         geminiApiKey: geminiApiKey.trim() || undefined,
         serperApiKey: serperApiKey.trim() || undefined,
         ollamaModel: ollamaModel.trim() || undefined,
+        country: targetCountry || undefined,
       });
       if (freshStart) {
         setLeads([]);
@@ -292,8 +334,13 @@ export const LeadCrawler: React.FC = () => {
       setStats(DEFAULT_STATS);
       setSelectedIds(new Set());
       setStatus('idle');
+      setSeedKeyword('');
+      setTargetCountry('India');
+      setTargetLimit(25);
+      setScraperMode('hybrid');
+      setConcurrency(2);
       setShowResetModal(false);
-      toast.success('Lead Crawler data reset');
+      toast.success('Lead Finder data reset');
     } catch {
       toast.error('Failed to reset crawler');
     } finally {
@@ -454,7 +501,7 @@ export const LeadCrawler: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="page-title flex items-center gap-2.5">
               <Radar className="h-7 w-7 text-blue-600 shrink-0" />
-              <span>Lead Crawler</span>
+              <span>Lead Finder</span>
             </h1>
           </div>
           <p className="text-sm text-slate-500 mt-1">
@@ -498,172 +545,297 @@ export const LeadCrawler: React.FC = () => {
       </div>
 
       {/* Control Panel */}
-      <div className="card space-y-4">
-        {/* Card Header Strip */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Crawler Configuration
-          </h2>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className={`${envFlags.groq ? 'badge-success' : 'badge-neutral'} !px-2.5 !py-0.5 !text-[10px] whitespace-nowrap`}>
-              Groq: {envFlags.groq ? 'Ready' : 'Not Set'}
-            </span>
-            <span className={`${envFlags.gemini ? 'badge-success' : 'badge-neutral'} !px-2.5 !py-0.5 !text-[10px] whitespace-nowrap`}>
-              Gemini: {envFlags.gemini ? 'Ready' : 'Not Set'}
-            </span>
-            <span className={`${envFlags.serper ? 'badge-success' : 'badge-neutral'} !px-2.5 !py-0.5 !text-[10px] whitespace-nowrap`}>
-              Search: {envFlags.serper ? 'Serper' : 'Brave / DDG Free'}
-            </span>
+      <div className="card relative z-30 !overflow-visible !p-0 divide-y divide-slate-100">
+        {/* Section 1: Target discovery */}
+        <div className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900">Target discovery</h2>
+            <span className="text-xs text-slate-400">Search query & regional scope</span>
           </div>
-        </div>
 
-        {/* Row 1: Configuration Inputs (balanced, zero truncation) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 items-end">
-          <div className="sm:col-span-2 lg:col-span-4 min-w-0">
-            <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-              Seed Keyword
-            </label>
-            <div className="relative">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={seedKeyword}
-                onChange={(e) => setSeedKeyword(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && status !== 'running' && status !== 'paused') {
-                    handleStart();
-                  }
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="lg:col-span-6 min-w-0">
+              <label className="flex items-center h-5 text-xs font-semibold text-slate-600 mb-1.5 whitespace-nowrap">
+                Search keyword
+              </label>
+              <div className="relative">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                <input
+                  type="text"
+                  value={seedKeyword}
+                  onChange={(e) => setSeedKeyword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && status !== 'running' && status !== 'paused') {
+                      handleStart();
+                    }
+                  }}
+                  placeholder="e.g. algo trading, stock brokers, sebi advisory..."
+                  className="input-base !h-[42px] !min-h-[42px] !py-0 pl-10 pr-3"
+                />
+              </div>
+            </div>
+
+            <div className="lg:col-span-3 min-w-0 relative">
+              <label className="flex items-center h-5 text-xs font-semibold text-slate-600 mb-1.5 whitespace-nowrap">
+                Country
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setCountryDropdownOpen((prev) => !prev);
+                  setCountrySearch('');
                 }}
-                placeholder="e.g. trading, dental clinic, saas..."
-                className="input-base !h-[42px] !min-h-[42px] !py-0 pl-10 pr-3"
-              />
+                className="input-base !h-[42px] !min-h-[42px] !py-0 !px-3 w-full flex items-center justify-between text-left bg-white"
+              >
+                <span className={`truncate ${targetCountry ? 'text-slate-800' : 'text-slate-500'}`}>
+                  {targetCountry || 'All Countries'}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 text-slate-400 shrink-0 transition-transform ${
+                    countryDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {countryDropdownOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setCountryDropdownOpen(false)}
+                  />
+                  <div className="absolute left-0 top-full mt-2 z-50 w-64 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden">
+                    <div className="p-2.5 border-b border-slate-100 bg-slate-50/70">
+                      <div className="relative">
+                        <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          autoFocus
+                          value={countrySearch}
+                          onChange={(e) => setCountrySearch(e.target.value)}
+                          placeholder="Search country..."
+                          className="w-full h-9 pl-8 pr-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800 placeholder:text-slate-400"
+                        />
+                      </div>
+                    </div>
+                    <div className="max-h-64 overflow-y-auto py-1.5 px-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTargetCountry('');
+                          setCountryDropdownOpen(false);
+                        }}
+                        className={`w-full px-3 py-2 rounded-lg text-left text-xs transition-colors flex items-center justify-between ${
+                          !targetCountry
+                            ? 'bg-blue-50 text-blue-700 font-semibold'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span>All Countries</span>
+                      </button>
+                      {WORLD_COUNTRIES.filter((c) =>
+                        c.toLowerCase().includes(countrySearch.trim().toLowerCase())
+                      ).map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => {
+                            setTargetCountry(c);
+                            setCountryDropdownOpen(false);
+                          }}
+                          className={`w-full px-3 py-2 rounded-lg text-left text-xs transition-colors flex items-center justify-between ${
+                            targetCountry === c
+                              ? 'bg-blue-50 text-blue-700 font-semibold'
+                              : 'text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className="truncate">{c}</span>
+                        </button>
+                      ))}
+                      {WORLD_COUNTRIES.filter((c) =>
+                        c.toLowerCase().includes(countrySearch.trim().toLowerCase())
+                      ).length === 0 && (
+                        <div className="px-3 py-4 text-center text-xs text-slate-400">
+                          No country found
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="lg:col-span-3 min-w-0">
+              <label className="flex items-center h-5 text-xs font-semibold text-slate-600 mb-1.5 whitespace-nowrap">
+                Target websites
+              </label>
+              <div className="relative">
+                <select
+                  value={targetLimit}
+                  onChange={(e) => setTargetLimit(Number(e.target.value))}
+                  className="input-base !h-[42px] !min-h-[42px] !py-0 !pl-3 !pr-8 appearance-none bg-white cursor-pointer"
+                >
+                  {TARGET_PRESETS.map((n) => (
+                    <option key={n} value={n}>
+                      {n >= 1000 ? `${n / 1000}K` : n} Websites
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="h-4 w-4 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              </div>
             </div>
           </div>
+        </div>
 
-          <div className="lg:col-span-2 min-w-0">
-            <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-              Target Websites
-            </label>
-            <select
-              value={targetLimit}
-              onChange={(e) => setTargetLimit(Number(e.target.value))}
-              className="input-base !h-[42px] !min-h-[42px] !py-0 !px-3"
-            >
-              {TARGET_PRESETS.map((n) => (
-                <option key={n} value={n}>
-                  {n >= 1000 ? `${n / 1000}K` : n} Websites
-                </option>
-              ))}
-            </select>
+        {/* Section 2: Engine & crawl depth */}
+        <div className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900">Engine & crawl depth</h2>
+            <span className="text-xs text-slate-400">Extraction method & concurrency</span>
           </div>
 
-          <div className="lg:col-span-2 min-w-0">
-            <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-              AI Engine
-            </label>
-            <select
-              value={aiProvider}
-              onChange={(e) => setAiProvider(e.target.value)}
-              className="input-base !h-[42px] !min-h-[42px] !py-0 !px-3"
-            >
-              <option value="auto">Auto (AI)</option>
-              <option value="gemini">Google Gemini</option>
-              <option value="groq">Groq (Fast)</option>
-              <option value="ollama">Local Ollama</option>
-              <option value="heuristic">Heuristic (Free)</option>
-            </select>
-          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-start">
+            <div className="lg:col-span-3 min-w-0">
+              <label className="flex items-center h-5 text-xs font-semibold text-slate-600 mb-1.5 whitespace-nowrap">
+                AI engine
+              </label>
+              <div className="relative">
+                <select
+                  value={aiProvider}
+                  onChange={(e) => setAiProvider(e.target.value)}
+                  className="input-base !h-[42px] !min-h-[42px] !py-0 !pl-3 !pr-8 appearance-none bg-white cursor-pointer"
+                >
+                  <option value="gemini">Google Gemini</option>
+                  <option value="groq">Groq (Fast)</option>
+                </select>
+                <ChevronDown className="h-4 w-4 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              </div>
+            </div>
 
-          <div className="lg:col-span-2 min-w-0">
-            <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-              Crawler Engine
-            </label>
-            <select
-              value={scraperMode}
-              onChange={(e) => setScraperMode(e.target.value)}
-              className="input-base !h-[42px] !min-h-[42px] !py-0 !px-3"
-            >
-              <option value="hybrid">Hybrid Mode</option>
-              <option value="axios">Fast HTTP</option>
-              <option value="browser">Headless Chrome</option>
-            </select>
-          </div>
+            <div className="lg:col-span-3 min-w-0">
+              <label className="flex items-center gap-1.5 h-5 text-xs font-semibold text-slate-600 mb-1.5 whitespace-nowrap">
+                <span>Crawler engine</span>
+                <button
+                  type="button"
+                  onClick={() => setShowCrawlerInfo(true)}
+                  title="View Crawler Engine info"
+                  className="text-slate-400 hover:text-blue-600 transition-colors"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+              </label>
+              <div className="relative">
+                <select
+                  value={scraperMode}
+                  onChange={(e) => setScraperMode(e.target.value)}
+                  className="input-base !h-[42px] !min-h-[42px] !py-0 !pl-3 !pr-8 appearance-none bg-white cursor-pointer"
+                >
+                  <option value="hybrid">Hybrid Mode</option>
+                  <option value="axios">Fast HTTP</option>
+                  <option value="browser">Headless Chrome</option>
+                  <option value="stealth">Stealth Browser (Free)</option>
+                  <option value="sitemap">Sitemap + Contact (Free)</option>
+                </select>
+                <ChevronDown className="h-4 w-4 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              </div>
+            </div>
 
-          <div className="lg:col-span-2 min-w-0">
-            <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-              Workers
-            </label>
-            <select
-              value={concurrency}
-              onChange={(e) => setConcurrency(Number(e.target.value))}
-              className="input-base !h-[42px] !min-h-[42px] !py-0 !px-3"
-            >
-              {[1, 2, 3, 4, 6, 8].map((w) => (
-                <option key={w} value={w}>
-                  {w} {w === 1 ? 'Worker' : 'Concurrent'}
-                </option>
-              ))}
-            </select>
+            <div className="lg:col-span-3 min-w-0">
+              <label className="flex items-center gap-1.5 h-5 text-xs font-semibold text-slate-600 mb-1.5 whitespace-nowrap">
+                <span>Pages / site</span>
+                <button
+                  type="button"
+                  onClick={() => setShowPagesInfo(true)}
+                  title="View Pages / site info"
+                  className="text-slate-400 hover:text-blue-600 transition-colors"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+              </label>
+              <div className="grid grid-cols-5 gap-1 h-[42px] p-1 rounded-xl bg-slate-100/80 border border-slate-200/80">
+                {[0, 2, 5, 8, 12].map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setMaxSubpages(p)}
+                    className={`h-full !min-h-0 px-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      maxSubpages === p
+                        ? 'bg-white text-blue-700 shadow-sm border border-slate-200/80'
+                        : 'text-slate-500 border border-transparent hover:bg-white/70 hover:text-slate-900'
+                    }`}
+                  >
+                    {p === 0 ? 'Home' : p}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-3 min-w-0">
+              <label className="flex items-center gap-1.5 h-5 text-xs font-semibold text-slate-600 mb-1.5 whitespace-nowrap">
+                <span>Workers</span>
+                <button
+                  type="button"
+                  onClick={() => setShowWorkersInfo(true)}
+                  title="View Workers info"
+                  className="text-slate-400 hover:text-blue-600 transition-colors"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+              </label>
+              <div className="grid grid-cols-4 gap-1 h-[42px] p-1 rounded-xl bg-slate-100/80 border border-slate-200/80">
+                {[1, 2, 4, 8].map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setConcurrency(w)}
+                    className={`h-full !min-h-0 px-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      concurrency === w
+                        ? 'bg-white text-blue-700 shadow-sm border border-slate-200/80'
+                        : 'text-slate-500 border border-transparent hover:bg-white/70 hover:text-slate-900'
+                    }`}
+                  >
+                    {w}x
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Row 2: Settings Toggle (Left) + Action Buttons (Right) on one crisp line */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pt-3 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={() => setShowAdvanced((v) => !v)}
-            className="text-xs font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1.5 self-start md:self-auto !min-h-[36px] px-1 whitespace-nowrap"
-          >
-            {showAdvanced ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
-            <span>API Keys & Crawl Depth Settings</span>
-          </button>
+        {/* Footer Action Bar */}
+        <div className="px-5 py-3.5 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-b-2xl">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="text-xs font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              {showAdvanced ? <ChevronUp className="h-3.5 w-3.5 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 shrink-0" />}
+              <span>API Keys</span>
+            </button>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {status === 'paused' ? (
-              <button
-                onClick={handleResume}
-                disabled={busyAction === 'resume'}
-                className="btn-primary !h-[40px] !min-h-[40px] !px-5 !py-0 whitespace-nowrap"
-              >
-                {busyAction === 'resume' ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
-                <span>Resume Autopilot</span>
-              </button>
-            ) : (
-              <button
-                onClick={handleStart}
-                disabled={busyAction === 'start' || status === 'running'}
-                className="btn-primary !h-[40px] !min-h-[40px] !px-5 !py-0 whitespace-nowrap"
-              >
-                {busyAction === 'start' ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
-                <span>Start Autopilot</span>
-              </button>
+            {(status === 'running' || status === 'paused') && (
+              <>
+                <button
+                  onClick={handlePause}
+                  disabled={status !== 'running' || busyAction === 'pause'}
+                  className="btn-secondary !h-[40px] !min-h-[40px] !px-4 !py-0 whitespace-nowrap"
+                >
+                  <Pause className="h-4 w-4" />
+                  <span>Pause</span>
+                </button>
+
+                <button
+                  onClick={handleStop}
+                  disabled={busyAction === 'stop'}
+                  className="btn-danger !h-[40px] !min-h-[40px] !px-4 !py-0 whitespace-nowrap"
+                >
+                  <Square className="h-4 w-4" />
+                  <span>Stop</span>
+                </button>
+              </>
             )}
-
-            <button
-              onClick={handlePause}
-              disabled={status !== 'running' || busyAction === 'pause'}
-              className="btn-secondary !h-[40px] !min-h-[40px] !px-4 !py-0 whitespace-nowrap"
-            >
-              <Pause className="h-4 w-4" />
-              <span>Pause</span>
-            </button>
-
-            <button
-              onClick={handleStop}
-              disabled={(status !== 'running' && status !== 'paused') || busyAction === 'stop'}
-              className="btn-danger !h-[40px] !min-h-[40px] !px-4 !py-0 whitespace-nowrap"
-            >
-              <Square className="h-4 w-4" />
-              <span>Stop</span>
-            </button>
 
             <button
               onClick={handleReset}
@@ -677,16 +849,52 @@ export const LeadCrawler: React.FC = () => {
               )}
               <span>Reset</span>
             </button>
+
+            {status === 'paused' ? (
+              <button
+                onClick={handleResume}
+                disabled={busyAction === 'resume'}
+                className="btn-primary !h-[40px] !min-h-[40px] !px-5 !py-0 whitespace-nowrap"
+              >
+                {busyAction === 'resume' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                <span>Resume</span>
+              </button>
+            ) : (
+              <button
+                onClick={handleStart}
+                disabled={busyAction === 'start' || status === 'running'}
+                className="btn-primary !h-[40px] !min-h-[40px] !px-5 !py-0 whitespace-nowrap"
+              >
+                {busyAction === 'start' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                <span>Start</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Expandable Settings Box (all 5 inputs aligned on the exact same baseline) */}
+        {/* Expandable API Keys Box */}
         {showAdvanced && (
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 items-end">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-end">
               <div className="min-w-0">
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-                  Gemini API Key
+                <label className="flex items-center gap-1.5 h-5 text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5 whitespace-nowrap">
+                  <span>Gemini API Key</span>
+                  <button
+                    type="button"
+                    onClick={() => setKeyInfoModal('gemini')}
+                    title="How to get Gemini API key"
+                    className="text-slate-400 hover:text-blue-600 transition-colors"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
                 </label>
                 <div className="relative">
                   <input
@@ -711,8 +919,16 @@ export const LeadCrawler: React.FC = () => {
               </div>
 
               <div className="min-w-0">
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-                  Groq API Key
+                <label className="flex items-center gap-1.5 h-5 text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5 whitespace-nowrap">
+                  <span>Groq API Key</span>
+                  <button
+                    type="button"
+                    onClick={() => setKeyInfoModal('groq')}
+                    title="How to get Groq API key"
+                    className="text-slate-400 hover:text-blue-600 transition-colors"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
                 </label>
                 <div className="relative">
                   <input
@@ -737,8 +953,16 @@ export const LeadCrawler: React.FC = () => {
               </div>
 
               <div className="min-w-0">
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-                  Serper API Key
+                <label className="flex items-center gap-1.5 h-5 text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5 whitespace-nowrap">
+                  <span>Serper API Key</span>
+                  <button
+                    type="button"
+                    onClick={() => setKeyInfoModal('serper')}
+                    title="How to get Serper API key"
+                    className="text-slate-400 hover:text-blue-600 transition-colors"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
                 </label>
                 <div className="relative">
                   <input
@@ -761,63 +985,22 @@ export const LeadCrawler: React.FC = () => {
                   </button>
                 </div>
               </div>
-
-              <div className="min-w-0">
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-                  Internal Pages / Site
-                </label>
-                <select
-                  value={maxSubpages}
-                  onChange={(e) => setMaxSubpages(Number(e.target.value))}
-                  className="input-base !h-[40px] !min-h-[40px] !py-0 !px-3"
-                >
-                  {[0, 2, 5, 8, 12].map((p) => (
-                    <option key={p} value={p}>
-                      {p === 0 ? 'Homepage only' : `Up to ${p} subpages`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="min-w-0">
-                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
-                  Local Ollama Model
-                </label>
-                <input
-                  type="text"
-                  value={ollamaModel}
-                  onChange={(e) => setOllamaModel(e.target.value)}
-                  placeholder="llama3.2"
-                  className="input-base !h-[40px] !min-h-[40px] !py-0 !px-3"
-                />
-              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-slate-200/70">
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleSaveApiKeys}
-                  disabled={busyAction === 'save-keys'}
-                  className="btn-primary !h-[36px] !min-h-[36px] !px-4 !py-0 text-xs whitespace-nowrap"
-                >
-                  {busyAction === 'save-keys' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Database className="h-3.5 w-3.5" />
-                  )}
-                  <span>Save Keys to DB</span>
-                </button>
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={freshStart}
-                  onChange={(e) => setFreshStart(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span>Start as a fresh crawl job</span>
-              </label>
-              </div>
+              <button
+                type="button"
+                onClick={handleSaveApiKeys}
+                disabled={busyAction === 'save-keys'}
+                className="btn-primary !h-[36px] !min-h-[36px] !px-4 !py-0 text-xs whitespace-nowrap"
+              >
+                {busyAction === 'save-keys' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Database className="h-3.5 w-3.5" />
+                )}
+                <span>Save Keys to DB</span>
+              </button>
               <span className="text-[11px] text-slate-500">
                 API keys are saved in the database (`SystemSetting`) and reused automatically.
               </span>
@@ -827,14 +1010,21 @@ export const LeadCrawler: React.FC = () => {
 
         {/* Progress Bar */}
         {(stats.leadsCount > 0 || status === 'running' || status === 'paused') && (
-          <div className="space-y-1.5 pt-1">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-              <span className="tabular-nums">
-                Progress: {stats.leadsCount} / {targetLimit} websites ({progressPct}%)
+          <div className="bg-slate-50/80 border border-slate-100 rounded-xl px-4 py-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-slate-700 tabular-nums">
+                  Progress: {stats.leadsCount} / {targetLimit} websites
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-bold text-[11px] tabular-nums">
+                  {progressPct}%
+                </span>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 font-semibold text-[11px] tabular-nums">
+                Active Workers: {stats.activeWorkers}
               </span>
-              <span className="tabular-nums">Active Workers: {stats.activeWorkers}</span>
             </div>
-            <div className="h-2.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-slate-200/80 overflow-hidden">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 transition-all duration-300"
                 style={{ width: `${progressPct}%` }}
@@ -877,6 +1067,14 @@ export const LeadCrawler: React.FC = () => {
             <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2 min-w-0">
               <Sparkles className="h-4 w-4 text-indigo-600 shrink-0" />
               <span className="truncate">Autonomous Keyword Pipeline</span>
+              <button
+                type="button"
+                onClick={() => setShowPipelineInfo(true)}
+                title="View Keyword Pipeline info"
+                className="text-slate-400 hover:text-blue-600 transition-colors shrink-0"
+              >
+                <Info className="h-3.5 w-3.5" />
+              </button>
             </h2>
             <div className="flex items-center gap-2 shrink-0">
               <span className="badge-neutral !px-2.5 !py-0.5 !text-[10px] tabular-nums">
@@ -905,7 +1103,7 @@ export const LeadCrawler: React.FC = () => {
               type="button"
               onClick={handleAddKeyword}
               disabled={addingKeyword || !manualKeyword.trim()}
-              className="btn-primary !h-[38px] !min-h-[38px] !px-3.5 !py-0 text-xs whitespace-nowrap shrink-0"
+              className="h-[38px] !min-h-[38px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:cursor-not-allowed text-white font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {addingKeyword ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -917,9 +1115,12 @@ export const LeadCrawler: React.FC = () => {
           </div>
           <div className="flex flex-wrap content-start gap-2 h-44 overflow-y-auto custom-scrollbar pr-1">
             {keywords.length === 0 ? (
-              <p className="text-xs text-slate-400">
-                Keywords generated by AI or added manually will appear here.
-              </p>
+              <div className="w-full h-full flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 text-center">
+                <Sparkles className="h-5 w-5 text-slate-300 mb-1.5" />
+                <p className="text-xs font-medium text-slate-500">
+                  Keywords generated by AI or added manually will appear here.
+                </p>
+              </div>
             ) : (
               keywords.map((kw) => (
                 <span
@@ -965,6 +1166,14 @@ export const LeadCrawler: React.FC = () => {
             <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2 min-w-0">
               <Activity className="h-4 w-4 text-blue-600 shrink-0" />
               <span className="truncate">Live Activity Stream</span>
+              <button
+                type="button"
+                onClick={() => setShowActivityInfo(true)}
+                title="View Live Activity Stream info"
+                className="text-slate-400 hover:text-blue-600 transition-colors shrink-0"
+              >
+                <Info className="h-3.5 w-3.5" />
+              </button>
             </h2>
             <span className={`${socket?.connected ? 'badge-success' : 'badge-neutral'} !px-2.5 !py-0.5 !text-[10px] shrink-0 whitespace-nowrap`}>
               {socket?.connected && (
@@ -996,37 +1205,40 @@ export const LeadCrawler: React.FC = () => {
           </h2>
           <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
             <div className="relative">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search name, domain, email, phone..."
-                className="input-base !h-[38px] !min-h-[38px] !py-0 pl-9 pr-3 sm:w-64"
+                className="input-base !h-[38px] !min-h-[38px] !py-0 pl-9 pr-3 sm:w-72 text-xs"
               />
             </div>
             <div className="relative">
-              <MapPin className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <MapPin className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
               <input
                 type="text"
                 value={addressFilter}
                 onChange={(e) => setAddressFilter(e.target.value)}
                 placeholder="Filter by address..."
-                className="input-base !h-[38px] !min-h-[38px] !py-0 pl-9 pr-3 sm:w-44"
+                className="input-base !h-[38px] !min-h-[38px] !py-0 pl-9 pr-3 sm:w-44 text-xs"
               />
             </div>
-            <select
-              value={countryFilter}
-              onChange={(e) => setCountryFilter(e.target.value)}
-              className="input-base !h-[38px] !min-h-[38px] !py-0 !px-3 sm:w-40"
-            >
-              <option value="">All Countries</option>
-              {countries.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <select
+                value={countryFilter}
+                onChange={(e) => setCountryFilter(e.target.value)}
+                className="input-base !h-[38px] !min-h-[38px] !py-0 !pl-3 !pr-8 sm:w-40 text-xs appearance-none bg-white cursor-pointer"
+              >
+                <option value="">All Countries</option>
+                {countries.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="h-4 w-4 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+            </div>
             {(searchQuery || addressFilter || countryFilter) && (
               <button
                 type="button"
@@ -1390,6 +1602,606 @@ export const LeadCrawler: React.FC = () => {
               </span>
               <button onClick={() => setInspectLead(null)} className="btn-secondary !py-1.5 !min-h-[36px]">
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Crawler Engine Info Modal */}
+      {showCrawlerInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          onClick={() => setShowCrawlerInfo(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 border border-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Info className="h-5 w-5 text-indigo-600 shrink-0" />
+                <h3 className="text-lg font-bold text-slate-900 leading-snug">
+                  {infoLang === 'hi' ? 'Crawler Engine kaise kaam karta hai' : 'How Crawler Engines Work'}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('en')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'en' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('hi')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'hi' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Hindi
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCrawlerInfo(false)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {infoLang === 'hi' ? (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  <strong className="text-slate-800">Crawler Engine</strong> websites ko open karke unse Email, Phone, WhatsApp aur Address extract karta hai:
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li>
+                    <strong className="text-slate-800">Hybrid Mode (Recommended):</strong> Isme chaaro kaam ek saath hote hain — pehle Fast HTTP, contact/about subpage priority, aur agar site JS/React ya blocked ho to Stealth Headless Chrome fallback.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">Fast HTTP:</strong> Direct HTTP request se HTML read karta hai. Sabse fast aur low RAM hai, lekin heavy JS/React sites par kuch data miss ho sakta hai.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">Headless Chrome:</strong> Background mein real Chrome browser kholkar JS run hone ke baad page read karta hai. JS sites par accurate hai, par slow aur heavy hai.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">Stealth Browser (Free):</strong> Headless Chrome ko real user jaise headers aur <code className="text-xs bg-slate-100 px-1 rounded">navigator.webdriver</code> hiding ke saath chalata hai, taaki basic bot checks bypass hon.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">Sitemap + Contact (Free):</strong> Fast HTTP mode jo browser launch kiye bina priority se <code className="text-xs bg-slate-100 px-1 rounded">/contact</code>, <code className="text-xs bg-slate-100 px-1 rounded">/about</code>, <code className="text-xs bg-slate-100 px-1 rounded">/team</code> aur <code className="text-xs bg-slate-100 px-1 rounded">/support</code> pages scan karta hai.
+                  </li>
+                </ul>
+              </div>
+            ) : (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  <strong className="text-slate-800">Crawler Engine</strong> opens each discovered website to extract emails, phone numbers, WhatsApp links, and addresses:
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li>
+                    <strong className="text-slate-800">Hybrid Mode (Recommended):</strong> Combines all four — starts with Fast HTTP and priority contact/about subpages, and automatically falls back to Stealth Headless Chrome for JS/React or blocked pages.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">Fast HTTP:</strong> Reads raw HTML over direct HTTP requests. Fastest and lightest on RAM/CPU, but may miss data rendered by client-side JavaScript.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">Headless Chrome:</strong> Opens pages in a real headless browser to execute JavaScript before scraping. Accurate on SPA/React sites, but slower and heavier.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">Stealth Browser (Free):</strong> Runs Headless Chrome with masked <code className="text-xs bg-slate-100 px-1 rounded">navigator.webdriver</code> and browser-like headers to reduce basic bot blocks.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">Sitemap + Contact (Free):</strong> Lightweight HTTP-only mode that prioritizes <code className="text-xs bg-slate-100 px-1 rounded">/contact</code>, <code className="text-xs bg-slate-100 px-1 rounded">/about</code>, <code className="text-xs bg-slate-100 px-1 rounded">/team</code>, and <code className="text-xs bg-slate-100 px-1 rounded">/support</code> pages without launching Chrome.
+                  </li>
+                </ul>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowCrawlerInfo(false)}
+                className="btn-primary !px-5 !py-2 !min-h-[38px]"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Live Activity Stream Info Modal */}
+      {showActivityInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          onClick={() => setShowActivityInfo(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 border border-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Info className="h-5 w-5 text-indigo-600 shrink-0" />
+                <h3 className="text-lg font-bold text-slate-900 leading-snug">
+                  {infoLang === 'hi' ? 'Live Activity Stream kya dikhata hai' : 'What Live Activity Stream Shows'}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('en')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'en' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('hi')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'hi' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Hindi
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowActivityInfo(false)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {infoLang === 'hi' ? (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  <strong className="text-slate-800">Live Activity Stream</strong> crawler ka real-time log box hai — yahan har step live dikhta hai:
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li><strong className="text-slate-800">AI Logs (Indigo):</strong> Kaunsa AI engine (`Gemini` / `Groq`) keywords expand ya discover kar raha hai.</li>
+                  <li><strong className="text-slate-800">Search Logs (Blue):</strong> Kis search engine (`[Serper]`, `[Gemini-Discovery]`, `[Brave]`, `[DuckDuckGo]`) se kitni URLs mili.</li>
+                  <li><strong className="text-slate-800">Warnings / Skipped (Amber):</strong> Kaunsi site junk, off-topic, country mismatch, ya rate-limit ki wajah se skip hui (saath mein exact reason).</li>
+                  <li><strong className="text-slate-800">Success / Errors (Green / Red):</strong> Job start/finish status aur koi API/network error.</li>
+                </ul>
+              </div>
+            ) : (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  The <strong className="text-slate-800">Live Activity Stream</strong> is a real-time log of everything the crawler is doing:
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li><strong className="text-slate-800">AI Logs (Indigo):</strong> Shows which AI engine (`Gemini` / `Groq`) expanded or discovered keywords.</li>
+                  <li><strong className="text-slate-800">Search Logs (Blue):</strong> Shows which search source (`[Serper]`, `[Gemini-Discovery]`, `[Brave]`, `[DuckDuckGo]`) queued URLs.</li>
+                  <li><strong className="text-slate-800">Warnings / Skipped (Amber):</strong> Explains why a site or search was skipped (junk, off-topic, country mismatch, captcha, or HTTP error).</li>
+                  <li><strong className="text-slate-800">Success / Errors (Green / Red):</strong> Displays completion summary and any API or network failures.</li>
+                </ul>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowActivityInfo(false)}
+                className="btn-primary !px-5 !py-2 !min-h-[38px]"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Keyword Pipeline Info Modal */}
+      {showPipelineInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          onClick={() => setShowPipelineInfo(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 border border-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Info className="h-5 w-5 text-indigo-600 shrink-0" />
+                <h3 className="text-lg font-bold text-slate-900 leading-snug">
+                  {infoLang === 'hi' ? 'Keyword Pipeline kaise kaam karta hai' : 'How Keyword Pipeline Works'}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('en')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'en' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('hi')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'hi' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Hindi
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPipelineInfo(false)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {infoLang === 'hi' ? (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  <strong className="text-slate-800">Autonomous Keyword Pipeline</strong> aapke search keywords ki live queue hai. Isme 4 types ke keywords aate hain:
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li><strong className="text-slate-800">Seed:</strong> Jo main keyword aapne Search Keyword box mein dala tha.</li>
+                  <li><strong className="text-slate-800">Expanded:</strong> AI Engine (Gemini / Groq) ke banaye hue related niche keywords.</li>
+                  <li><strong className="text-slate-800">Discovered:</strong> Crawl ke beech mein mili leads ke context se AI dwara banaye gaye fresh keywords.</li>
+                  <li><strong className="text-slate-800">Manual:</strong> Jo keywords aap khud yahan se add karte hain — inko <strong>sabse pehle priority</strong> milti hai.</li>
+                </ul>
+              </div>
+            ) : (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  The <strong className="text-slate-800">Autonomous Keyword Pipeline</strong> is the live queue of search queries processed by the crawler:
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li><strong className="text-slate-800">Seed:</strong> The main keyword you entered in the Search Keyword box.</li>
+                  <li><strong className="text-slate-800">Expanded:</strong> Related niche-specific keywords generated by AI (Gemini / Groq).</li>
+                  <li><strong className="text-slate-800">Discovered:</strong> Fresh keywords automatically generated from leads found during the crawl.</li>
+                  <li><strong className="text-slate-800">Manual:</strong> Keywords you add directly here — they are always <strong>prioritized first</strong>.</li>
+                </ul>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowPipelineInfo(false)}
+                className="btn-primary !px-5 !py-2 !min-h-[38px]"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pages / site Info Modal */}
+      {showPagesInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          onClick={() => setShowPagesInfo(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 border border-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Info className="h-5 w-5 text-indigo-600 shrink-0" />
+                <h3 className="text-lg font-bold text-slate-900 leading-snug">
+                  {infoLang === 'hi' ? 'Pages / Site kaise kaam karta hai' : 'How Pages / Site Works'}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('en')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'en' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('hi')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'hi' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Hindi
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPagesInfo(false)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {infoLang === 'hi' ? (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  <strong className="text-slate-800">Pages / Site</strong> batata hai ki har ek website ke andar crawler kitne extra internal pages scan karega (jaise <code className="text-xs bg-slate-100 px-1 rounded">/contact</code>, <code className="text-xs bg-slate-100 px-1 rounded">/about</code>, <code className="text-xs bg-slate-100 px-1 rounded">/team</code>, <code className="text-xs bg-slate-100 px-1 rounded">/support</code>):
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li><strong className="text-slate-800">Home:</strong> Sirf homepage scan hoga — sabse fast, par contact page miss ho sakta hai.</li>
+                  <li><strong className="text-slate-800">2 – 5 (Recommended):</strong> Homepage + top priority contact/about pages. Speed aur accuracy dono best milti hai.</li>
+                  <li><strong className="text-slate-800">8 – 12:</strong> Deep crawling — badi websites ke liye useful, par thoda zyada time leta hai.</li>
+                </ul>
+              </div>
+            ) : (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  <strong className="text-slate-800">Pages / Site</strong> controls how many internal subpages the crawler scans per website (prioritizing <code className="text-xs bg-slate-100 px-1 rounded">/contact</code>, <code className="text-xs bg-slate-100 px-1 rounded">/about</code>, <code className="text-xs bg-slate-100 px-1 rounded">/team</code>, and <code className="text-xs bg-slate-100 px-1 rounded">/support</code>):
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li><strong className="text-slate-800">Home:</strong> Crawls only the homepage — fastest, though contact details on inner pages may be missed.</li>
+                  <li><strong className="text-slate-800">2 – 5 (Recommended):</strong> Scans the homepage plus top-priority contact/about pages for the best balance.</li>
+                  <li><strong className="text-slate-800">8 – 12:</strong> Deep crawling for larger sites — higher coverage, slightly slower.</li>
+                </ul>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowPagesInfo(false)}
+                className="btn-primary !px-5 !py-2 !min-h-[38px]"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Workers Info Modal */}
+      {showWorkersInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          onClick={() => setShowWorkersInfo(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 border border-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Info className="h-5 w-5 text-indigo-600 shrink-0" />
+                <h3 className="text-lg font-bold text-slate-900 leading-snug">
+                  {infoLang === 'hi' ? 'Workers kaise kaam karte hain' : 'How Workers Work'}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('en')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'en' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('hi')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'hi' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Hindi
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowWorkersInfo(false)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {infoLang === 'hi' ? (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  <strong className="text-slate-800">Workers</strong> batate hain ki ek saath (parallel mein) kitni websites crawl hongi. Search hamesha 1 hi feeder loop karta hai, par crawl workers parallel mein chalte hain:
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li>
+                    <strong className="text-slate-800">Dynamic Queue:</strong> Har worker queue se 1 unique URL uthata hai. Jo worker pehle finish karta hai, woh turant next URL utha leta hai — duplicate crawl nahi hota.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">1x – 2x:</strong> Low-RAM live servers ke liye safe aur stable.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">4x (Recommended):</strong> Speed aur server load ka best balance.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">6x – 8x:</strong> Fast HTTP / Hybrid mode mein sabse fast. Code mein built-in limit hai ki ek time par max <strong>2 Headless Chrome tabs</strong> hi khulte hain, taaki server hang na ho.
+                  </li>
+                </ul>
+              </div>
+            ) : (
+              <div className="text-sm text-slate-600 space-y-3 leading-relaxed">
+                <p>
+                  <strong className="text-slate-800">Workers</strong> control how many websites are crawled in parallel. A single background feeder searches keywords and fills the queue, while workers process queued URLs concurrently:
+                </p>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li>
+                    <strong className="text-slate-800">Dynamic Queue:</strong> Each worker claims 1 unique URL at a time. Whichever worker finishes first immediately grabs the next URL — no duplicate crawling.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">1x – 2x:</strong> Safe and lightweight for low-RAM servers.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">4x (Recommended):</strong> Best balance between crawling speed and resource usage.
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">6x – 8x:</strong> Fastest for Fast HTTP / Hybrid mode. A built-in cap limits concurrent <strong>Headless Chrome tabs to 2</strong> to prevent server overload.
+                  </li>
+                </ul>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowWorkersInfo(false)}
+                className="btn-primary !px-5 !py-2 !min-h-[38px]"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* API Key Guide Modal */}
+      {keyInfoModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          onClick={() => setKeyInfoModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 border border-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Info className="h-5 w-5 text-indigo-600 shrink-0" />
+                <h3 className="text-lg font-bold text-slate-900 leading-snug">
+                  {keyInfoModal === 'gemini' && (infoLang === 'hi' ? 'Gemini API Key kaise nikalein' : 'How to get Gemini API Key')}
+                  {keyInfoModal === 'groq' && (infoLang === 'hi' ? 'Groq API Key kaise nikalein' : 'How to get Groq API Key')}
+                  {keyInfoModal === 'serper' && (infoLang === 'hi' ? 'Serper API Key kaise nikalein' : 'How to get Serper API Key')}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('en')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'en' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInfoLang('hi')}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      infoLang === 'hi' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Hindi
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setKeyInfoModal(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {keyInfoModal === 'gemini' && (
+              infoLang === 'hi' ? (
+                <ol className="list-decimal pl-5 space-y-2 text-sm text-slate-600 leading-relaxed">
+                  <li>
+                    <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-blue-600 font-semibold hover:underline">Google AI Studio</a> open karein aur apne Google account se login karein.
+                  </li>
+                  <li><strong className="text-slate-800">Create API Key</strong> button par click karein.</li>
+                  <li>Generated key (<code className="text-xs bg-slate-100 px-1 rounded">AIzaSy...</code>) ko copy karke yahan paste karein.</li>
+                  <li><strong className="text-slate-800">Save Keys to DB</strong> par click karein.</li>
+                </ol>
+              ) : (
+                <ol className="list-decimal pl-5 space-y-2 text-sm text-slate-600 leading-relaxed">
+                  <li>
+                    Open <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-blue-600 font-semibold hover:underline">Google AI Studio</a> and sign in with your Google account.
+                  </li>
+                  <li>Click <strong className="text-slate-800">Create API Key</strong>.</li>
+                  <li>Copy the generated key (<code className="text-xs bg-slate-100 px-1 rounded">AIzaSy...</code>) and paste it here.</li>
+                  <li>Click <strong className="text-slate-800">Save Keys to DB</strong>.</li>
+                </ol>
+              )
+            )}
+
+            {keyInfoModal === 'groq' && (
+              infoLang === 'hi' ? (
+                <ol className="list-decimal pl-5 space-y-2 text-sm text-slate-600 leading-relaxed">
+                  <li>
+                    <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" className="text-blue-600 font-semibold hover:underline">Groq Console</a> open karein aur login/signup karein.
+                  </li>
+                  <li><strong className="text-slate-800">Create API Key</strong> par click karke naam dein aur submit karein.</li>
+                  <li>Generated key (<code className="text-xs bg-slate-100 px-1 rounded">gsk_...</code>) copy karke yahan paste karein.</li>
+                  <li><strong className="text-slate-800">Save Keys to DB</strong> par click karein.</li>
+                </ol>
+              ) : (
+                <ol className="list-decimal pl-5 space-y-2 text-sm text-slate-600 leading-relaxed">
+                  <li>
+                    Open <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" className="text-blue-600 font-semibold hover:underline">Groq Console</a> and sign in or create an account.
+                  </li>
+                  <li>Click <strong className="text-slate-800">Create API Key</strong>, enter a name, and submit.</li>
+                  <li>Copy the generated key (<code className="text-xs bg-slate-100 px-1 rounded">gsk_...</code>) and paste it here.</li>
+                  <li>Click <strong className="text-slate-800">Save Keys to DB</strong>.</li>
+                </ol>
+              )
+            )}
+
+            {keyInfoModal === 'serper' && (
+              infoLang === 'hi' ? (
+                <ol className="list-decimal pl-5 space-y-2 text-sm text-slate-600 leading-relaxed">
+                  <li>
+                    <a href="https://serper.dev/api-key" target="_blank" rel="noreferrer" className="text-blue-600 font-semibold hover:underline">Serper.dev</a> open karein aur free account banayein (2,500 free searches milte hain).
+                  </li>
+                  <li>Dashboard mein <strong className="text-slate-800">API Key</strong> section par jayein.</li>
+                  <li>Apni key copy karke yahan paste karein (live server par Google search ke liye best hai).</li>
+                  <li><strong className="text-slate-800">Save Keys to DB</strong> par click karein.</li>
+                </ol>
+              ) : (
+                <ol className="list-decimal pl-5 space-y-2 text-sm text-slate-600 leading-relaxed">
+                  <li>
+                    Open <a href="https://serper.dev/api-key" target="_blank" rel="noreferrer" className="text-blue-600 font-semibold hover:underline">Serper.dev</a> and create a free account (includes 2,500 free searches).
+                  </li>
+                  <li>Go to the <strong className="text-slate-800">API Key</strong> section in your dashboard.</li>
+                  <li>Copy your key and paste it here (recommended for reliable Google search on live servers).</li>
+                  <li>Click <strong className="text-slate-800">Save Keys to DB</strong>.</li>
+                </ol>
+              )
+            )}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setKeyInfoModal(null)}
+                className="btn-primary !px-5 !py-2 !min-h-[38px]"
+              >
+                Got it
               </button>
             </div>
           </div>

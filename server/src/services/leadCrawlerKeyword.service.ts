@@ -151,23 +151,86 @@ export class KeywordExpanderService {
 
   private heuristicExpand(seed: string, count = 14): string[] {
     const base = seed.trim();
-    const templates = [
-      `${base} company`,
-      `${base} agency`,
-      `${base} firms`,
-      `${base} consultants`,
-      `${base} advisory services`,
-      `${base} platform`,
-      `${base} software solutions`,
-      `${base} courses and academy`,
-      `${base} brokers`,
-      `${base} service providers`,
-      `${base} enterprise solutions`,
-      `best ${base} companies`,
-      `top ${base} startups`,
-      `${base} training institute`,
-      `${base} managed services`,
-    ];
+    const lower = base.toLowerCase();
+
+    let templates: string[];
+    if (/\b(job|jobs|hiring|career|careers|vacancy|vacancies|opening|openings|recruit|placement)\b/.test(lower)) {
+      templates = [
+        `${base} hiring`,
+        `${base} careers`,
+        `${base} openings`,
+        `${base} recruitment`,
+        `${base} remote`,
+        `${base} companies hiring`,
+        `${base} startup jobs`,
+        `${base} full time`,
+        `${base} developer roles`,
+        `${base} fresher openings`,
+        `apply ${base}`,
+        `latest ${base}`,
+      ];
+    } else if (/\b(software|saas|app|api|tool|platform|panel|algo|automation|crm|erp)\b/.test(lower)) {
+      templates = [
+        `${base} platform`,
+        `${base} provider`,
+        `${base} pricing`,
+        `${base} demo`,
+        `${base} features`,
+        `best ${base}`,
+        `${base} alternatives`,
+        `${base} software`,
+        `${base} solutions`,
+        `${base} startup`,
+        `${base} enterprise`,
+        `${base} official site`,
+      ];
+    } else if (/\b(clinic|hospital|dental|doctor|medical|health|lab|diagnostic|pharma)\b/.test(lower)) {
+      templates = [
+        `${base} contact`,
+        `${base} appointment`,
+        `${base} center`,
+        `${base} specialist`,
+        `best ${base}`,
+        `${base} consultation`,
+        `${base} care`,
+        `${base} services`,
+        `${base} treatment`,
+        `${base} hospital`,
+        `${base} clinic near me`,
+        `${base} doctors`,
+      ];
+    } else if (/\b(trading|broker|forex|crypto|stock|invest|finance|loan|insurance)\b/.test(lower)) {
+      templates = [
+        `${base} platform`,
+        `${base} firm`,
+        `${base} services`,
+        `${base} advisor`,
+        `best ${base}`,
+        `${base} account`,
+        `${base} tools`,
+        `${base} solutions`,
+        `${base} app`,
+        `${base} company`,
+        `${base} support`,
+        `${base} contact`,
+      ];
+    } else {
+      templates = [
+        `${base} services`,
+        `${base} company`,
+        `${base} provider`,
+        `${base} solutions`,
+        `best ${base}`,
+        `${base} contact`,
+        `${base} experts`,
+        `${base} specialists`,
+        `${base} near me`,
+        `top ${base}`,
+        `${base} pricing`,
+        `${base} official site`,
+      ];
+    }
+
     return templates.slice(0, count);
   }
 
@@ -213,27 +276,31 @@ export class KeywordExpanderService {
     const seed = seedKeyword.trim();
     const prompt =
       `You are a B2B lead generation strategist.\n` +
-      `Given the single seed keyword '${seed}', generate ${targetCount} high-intent search queries and sub-niches ` +
-      `that will surface official company websites, service providers, agencies, platforms, firms, or institutes ` +
-      `in this industry (so we can find real business contact details like emails, phones, WhatsApp, LinkedIn).\n` +
-      `Avoid generic dictionary/Wikipedia queries.\n` +
-      `Return JSON with a "keywords" array of strings.`;
+      `Given the search keyword '${seed}', generate ${targetCount} diverse, high-intent, niche-specific Google search queries ` +
+      `that will surface real, active official company/business websites in this exact industry.\n` +
+      `Rules:\n` +
+      `- Do NOT just append generic words like "company", "agency", "firms", or "brokers" to '${seed}'.\n` +
+      `- Think about real sub-niches, related job titles/services, buyer intents, and industry terms.\n` +
+      `- Avoid dictionary/Wikipedia/social media queries.\n` +
+      `Return ONLY valid JSON: {"keywords": ["query 1", "query 2", ...]}`;
 
     let usedProvider = 'heuristic';
     let rawKeywords: string[] = [];
 
-    if ((provider === 'auto' || provider === 'groq') && this.groqApiKey) {
-      rawKeywords = await this.callGroq(prompt);
-      if (rawKeywords.length > 0) usedProvider = 'groq';
+    const order: Array<'gemini' | 'groq'> =
+      provider === 'groq' ? ['groq', 'gemini'] : ['gemini', 'groq'];
+
+    for (const p of order) {
+      if (rawKeywords.length > 0) break;
+      if (p === 'gemini' && this.geminiApiKey) {
+        rawKeywords = await this.callGemini(prompt);
+        if (rawKeywords.length > 0) usedProvider = `gemini (${this.geminiModel})`;
+      } else if (p === 'groq' && this.groqApiKey) {
+        rawKeywords = await this.callGroq(prompt);
+        if (rawKeywords.length > 0) usedProvider = 'groq';
+      }
     }
-    if (rawKeywords.length === 0 && (provider === 'auto' || provider === 'gemini') && this.geminiApiKey) {
-      rawKeywords = await this.callGemini(prompt);
-      if (rawKeywords.length > 0) usedProvider = `gemini (${this.geminiModel})`;
-    }
-    if (rawKeywords.length === 0 && (provider === 'auto' || provider === 'ollama')) {
-      rawKeywords = await this.callOllama(prompt);
-      if (rawKeywords.length > 0) usedProvider = `ollama (${this.ollamaModel})`;
-    }
+
     if (rawKeywords.length === 0) {
       rawKeywords = this.heuristicExpand(seed, targetCount);
       usedProvider = 'heuristic';

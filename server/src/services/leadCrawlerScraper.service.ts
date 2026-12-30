@@ -91,7 +91,7 @@ const insecureAgent = new https.Agent({ rejectUnauthorized: false });
 
 export class DeepCrawlerService {
   private maxSubpages: number;
-  private scraperMode: string; // 'hybrid' | 'browser' | 'axios'
+  private scraperMode: string; // 'hybrid' | 'browser' | 'axios' | 'stealth' | 'sitemap'
   private domainLastHit = new Map<string, number>();
   private browser: any = null;
   private browserAvailable = true;
@@ -218,6 +218,17 @@ export class DeepCrawlerService {
       page = await browser.newPage();
       await page.setUserAgent(randomUserAgent());
       await page.setViewport({ width: 1280, height: 800 });
+      if (this.scraperMode === 'stealth' || this.scraperMode === 'hybrid') {
+        await page.evaluateOnNewDocument(() => {
+          Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+          Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
+          Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
+        });
+        await page.setExtraHTTPHeaders({
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Upgrade-Insecure-Requests': '1',
+        });
+      }
       await page.setRequestInterception(true);
       page.on('request', (req: any) => {
         if (['image', 'media', 'font'].includes(req.resourceType())) {
@@ -249,8 +260,8 @@ export class DeepCrawlerService {
   }
 
   private needsBrowser(status: number, html: string): boolean {
-    if (this.scraperMode === 'axios') return false;
-    if (this.scraperMode === 'browser') return true;
+    if (this.scraperMode === 'axios' || this.scraperMode === 'sitemap') return false;
+    if (this.scraperMode === 'browser' || this.scraperMode === 'stealth') return true;
     if ([403, 429, 503].includes(status) || !html) return true;
 
     const lower = html.toLowerCase();
@@ -270,7 +281,7 @@ export class DeepCrawlerService {
   ): Promise<{ finalUrl: string; html: string; usedBrowser: boolean }> {
     await this.rateLimitDomain(domain);
 
-    if (this.scraperMode === 'browser') {
+    if (this.scraperMode === 'browser' || this.scraperMode === 'stealth') {
       const bw = await this.fetchWithBrowser(url);
       if (bw.html) return { finalUrl: bw.finalUrl, html: bw.html, usedBrowser: true };
       const ax = await this.fetchWithAxios(url);

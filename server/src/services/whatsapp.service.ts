@@ -155,6 +155,11 @@ class WhatsAppService {
           }
         );
 
+        console.log(
+          '[' + new Date().toISOString() + '] -',
+          `[WhatsApp Meta API] Accepted for ${num}:`,
+          JSON.stringify(response.data)
+        );
         return response.data;
       } catch (error: any) {
         const metaError =
@@ -212,6 +217,83 @@ class WhatsAppService {
 
       console.log('[' + new Date().toISOString() + '] -', `[WhatsApp] Failed to send to ${phoneNumber}:`, getErrorMessage(error));
       throw new Error(getErrorMessage(error));
+    }
+  }
+
+  /**
+   * Send a Meta-approved WhatsApp Template message (works even WITHOUT a 24h user reply window).
+   */
+  public async sendTemplateMessage(
+    phoneNumber: string,
+    templateName: string,
+    languageCode: string = 'en_US',
+    bodyParams: string[] = []
+  ) {
+    let num = phoneNumber.replace(/\D/g, '');
+    if (num.length === 10) num = '91' + num;
+
+    const waSetting = await prisma.integrationSetting.findUnique({
+      where: { type: 'WHATSAPP' },
+    });
+
+    if (!waSetting || !waSetting.isActive || !waSetting.apiKey || !waSetting.host) {
+      throw new Error(
+        'WhatsApp Business API is not configured. Please save Phone Number ID and Access Token in Settings > Integrations > WhatsApp.'
+      );
+    }
+
+    const phoneNumberId = waSetting.host.trim();
+    const accessToken = waSetting.apiKey.trim();
+    const url = `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`;
+
+    const templatePayload: any = {
+      name: templateName.trim(),
+      language: { code: languageCode },
+    };
+
+    if (bodyParams.length > 0) {
+      templatePayload.components = [
+        {
+          type: 'body',
+          parameters: bodyParams.map((text) => ({ type: 'text', text: String(text) })),
+        },
+      ];
+    }
+
+    try {
+      const response = await axios.post(
+        url,
+        {
+          messaging_product: 'whatsapp',
+          to: num,
+          type: 'template',
+          template: templatePayload,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      console.log(
+        '[' + new Date().toISOString() + '] -',
+        `[WhatsApp Meta Template] Accepted for ${num} (${templateName}):`,
+        JSON.stringify(response.data)
+      );
+      return response.data;
+    } catch (error: any) {
+      const metaError =
+        error?.response?.data?.error?.message ||
+        error?.response?.data?.error?.error_user_msg ||
+        getErrorMessage(error);
+      console.log(
+        '[' + new Date().toISOString() + '] -',
+        `[WhatsApp Meta Template] Failed to send "${templateName}" to ${num}:`,
+        metaError
+      );
+      throw new Error(`Meta WhatsApp Template API error: ${metaError}`);
     }
   }
 
