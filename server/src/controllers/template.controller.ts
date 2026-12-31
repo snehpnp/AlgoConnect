@@ -110,7 +110,12 @@ export const testTemplate = asyncHandler(async (req: Request, res: Response) => 
         messageId
       });
     } else if (template.type === 'WHATSAPP') {
-      await whatsappService.sendMessage(recipient, template.content);
+      const languageCode = (req.body.languageCode as string) || 'en';
+      if (template.status === 'APPROVED') {
+        await whatsappService.sendTemplateMessage(recipient, template.name, languageCode);
+      } else {
+        await whatsappService.sendMessage(recipient, template.content);
+      }
     } else {
       throw new Error('Unsupported template type for testing');
     }
