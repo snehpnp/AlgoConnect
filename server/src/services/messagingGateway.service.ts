@@ -166,7 +166,22 @@ export const messagingGateway = {
         }
       } else if (options.channel === 'WHATSAPP') {
         const { whatsappService } = require('./whatsapp.service');
-        const response = await whatsappService.sendMessage(options.recipient, finalContent);
+        let response;
+
+        const template = options.templateId
+          ? await prisma.messageTemplate.findUnique({ where: { id: options.templateId } })
+          : null;
+
+        if (template && template.status === 'APPROVED') {
+          const languageCode = (template.designJson as any)?.languageCode || 'en';
+          response = await whatsappService.sendTemplateMessage(
+            options.recipient,
+            template.name,
+            languageCode
+          );
+        } else {
+          response = await whatsappService.sendMessage(options.recipient, finalContent);
+        }
         
         if (options.campaignId && lead && lead.userId) {
           const notif = await prisma.notification.create({
