@@ -226,7 +226,7 @@ class WhatsAppService {
   public async sendTemplateMessage(
     phoneNumber: string,
     templateName: string,
-    languageCode: string = 'en_US',
+    languageCode: string = 'en',
     bodyParams: string[] = []
   ) {
     let num = phoneNumber.replace(/\D/g, '');

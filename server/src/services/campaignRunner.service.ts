@@ -150,7 +150,7 @@ export const startCampaignRunner = () => {
                   channel: channel,
                   subject: 'Skipped - Opt Out',
                   status: 'FAILED',
-                  providerMessageId: `skip-optout-${Date.now()}`,
+                  providerMessageId: `skip-optout-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
                   failureReason: 'Skipped - Opt Out'
                 }
               });
@@ -197,7 +197,7 @@ export const startCampaignRunner = () => {
                       channel: channel,
                       subject: 'Bounced - Invalid or Empty Email',
                       status: 'BOUNCED',
-                      providerMessageId: `bounce-invalid-${Date.now()}`,
+                      providerMessageId: `bounce-invalid-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
                       failureReason: 'Hard Bounce - Invalid or Empty Email'
                     }
                   });
@@ -228,7 +228,7 @@ export const startCampaignRunner = () => {
                   channel: channel,
                   subject: 'Skipped - Missing Info',
                   status: 'FAILED',
-                  providerMessageId: `skip-missing-${Date.now()}`,
+                  providerMessageId: `skip-missing-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
                   failureReason: 'Skipped - Missing Info'
                 }
               });
@@ -296,9 +296,11 @@ export const startCampaignRunner = () => {
 
               processedCount++;
 
-              // Pacing: add a 30s delay between consecutive email dispatches to prevent SMTP rate-limit / spam flags
+              // Pacing: add a 30s delay between consecutive email dispatches and 1.5s for WhatsApp to prevent burst/spam flags
               if (channel === 'EMAIL') {
                 await new Promise(r => setTimeout(r, 30000));
+              } else if (channel === 'WHATSAPP') {
+                await new Promise(r => setTimeout(r, 1500));
               }
             }
           }

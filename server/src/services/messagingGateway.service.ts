@@ -29,7 +29,7 @@ const getNextHourTimestamp = (): number => {
 export const messagingGateway = {
   async sendMessage(options: SendMessageOptions) {
 
-    const providerMessageId = `auto_${options.channel.toLowerCase()}_${Date.now()}`;
+    const providerMessageId = `auto_${options.channel.toLowerCase()}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     let msgId: number | null = options.messageSendId || null;
 
     try {
@@ -172,15 +172,49 @@ export const messagingGateway = {
           ? await prisma.messageTemplate.findUnique({ where: { id: options.templateId } })
           : null;
 
+        let waMetaMessageId: string | null = null;
+        let waMetaMessageStatus: string | null = null;
+
         if (template && template.status === 'APPROVED') {
-          const languageCode = (template.designJson as any)?.languageCode || 'en';
+          const designJson = (template.designJson as any) || {};
+          const languageCode = designJson.languageCode || 'en';
+          const rawBodyParams: any[] = Array.isArray(designJson.bodyParams) ? designJson.bodyParams : [];
+          const bodyParams = rawBodyParams.map((p: any) => {
+            let val = String(p ?? '');
+            if (lead) {
+              val = val
+                .replace(/\{\{name\}\}/gi, lead.name || '')
+                .replace(/\{\{contact_person\}\}/gi, lead.contactPerson || lead.name || '')
+                .replace(/\{\{email\}\}/gi, lead.email || '')
+                .replace(/\{\{phone\}\}/gi, lead.phone || '')
+                .replace(/\{\{city\}\}/gi, lead.city || '')
+                .replace(/\{\{company\}\}/gi, lead.name || '');
+            }
+            return val;
+          });
           response = await whatsappService.sendTemplateMessage(
             options.recipient,
             template.name,
-            languageCode
+            languageCode,
+            bodyParams
           );
         } else {
           response = await whatsappService.sendMessage(options.recipient, finalContent);
+        }
+
+        waMetaMessageId = response?.messages?.[0]?.id || response?.id?._serialized || null;
+        waMetaMessageStatus = response?.messages?.[0]?.message_status || null;
+
+        if (msgId && waMetaMessageId) {
+          await prisma.messageSend.update({
+            where: { id: msgId },
+            data: {
+              providerMessageId: waMetaMessageId,
+              ...(waMetaMessageStatus === 'held_for_quality_assessment'
+                ? { failureReason: 'Meta status: held_for_quality_assessment' }
+                : {}),
+            },
+          });
         }
         
         if (options.campaignId && lead && lead.userId) {
@@ -243,7 +277,8 @@ export const messagingGateway = {
           where: { id: msgId },
           data: {
             status: finalStatus,
-            providerMessageId: isLimitError ? undefined : `fail-${Date.now()}`,
+            providerMessageId: isLimitError ? undefined : `fail-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            failureReason: error.message || 'Failed to dispatch',
             sentAt: null
           }
         });

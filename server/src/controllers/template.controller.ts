@@ -95,6 +95,8 @@ export const testTemplate = asyncHandler(async (req: Request, res: Response) => 
 
   const messageId = `test_${Date.now()}@algoconnect.local`;
 
+  let metaResult: any = null;
+
   try {
     if (template.type === 'EMAIL') {
       const sender = await getEmailSenderId();
@@ -110,21 +112,30 @@ export const testTemplate = asyncHandler(async (req: Request, res: Response) => 
         messageId
       });
     } else if (template.type === 'WHATSAPP') {
-      const languageCode = (req.body.languageCode as string) || 'en';
+      const designJson = (template.designJson as any) || {};
+      const languageCode = (req.body.languageCode as string) || designJson.languageCode || 'en';
+      const bodyParams: string[] = Array.isArray(req.body.bodyParams)
+        ? req.body.bodyParams.map((p: any) => String(p ?? ''))
+        : Array.isArray(designJson.bodyParams)
+        ? designJson.bodyParams.map((p: any) => String(p ?? ''))
+        : [];
       if (template.status === 'APPROVED') {
-        await whatsappService.sendTemplateMessage(recipient, template.name, languageCode);
+        metaResult = await whatsappService.sendTemplateMessage(recipient, template.name, languageCode, bodyParams);
       } else {
-        await whatsappService.sendMessage(recipient, template.content);
+        metaResult = await whatsappService.sendMessage(recipient, template.content);
       }
     } else {
       throw new Error('Unsupported template type for testing');
     }
 
+    const waMessageId = metaResult?.messages?.[0]?.id || metaResult?.id?._serialized || null;
+    const waMessageStatus = metaResult?.messages?.[0]?.message_status || null;
+
     await prisma.activityLog.create({
       data: {
         userId,
         action: 'TEST_TEMPLATE_SENT',
-        details: `Sent test ${template.type} template "${template.name}" to ${recipient}`,
+        details: `Sent test ${template.type} template "${template.name}" to ${recipient}${waMessageStatus ? ` (${waMessageStatus})` : ''}`,
         changes: JSON.stringify({
           templateId: template.id,
           templateName: template.name,
@@ -132,7 +143,8 @@ export const testTemplate = asyncHandler(async (req: Request, res: Response) => 
           recipient,
           subject: template.subject || null,
           status: 'SENT',
-          messageId: template.type === 'EMAIL' ? messageId : null
+          messageId: template.type === 'EMAIL' ? messageId : waMessageId,
+          metaMessageStatus: waMessageStatus
         })
       }
     });
@@ -156,5 +168,11 @@ export const testTemplate = asyncHandler(async (req: Request, res: Response) => 
     throw err;
   }
 
-  res.status(200).json({ message: 'Test message sent successfully' });
+  res.status(200).json({
+    message: 'Test message sent successfully',
+    data: {
+      messageId: template.type === 'EMAIL' ? messageId : (metaResult?.messages?.[0]?.id || null),
+      metaMessageStatus: metaResult?.messages?.[0]?.message_status || null,
+    }
+  });
 });

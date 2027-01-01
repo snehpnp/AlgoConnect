@@ -46,14 +46,23 @@ export const sendWhatsAppMessage = async (req: Request, res: Response) => {
 
     const phoneToSend = lead.phone || lead.phone2 || '';
     
-    // Check connection
+    // Allow sending if either Meta Cloud API is configured & active OR whatsapp-web.js client is connected
+    const waSetting = await prisma.integrationSetting.findUnique({
+      where: { type: 'WHATSAPP' },
+    });
+    const hasMetaApi = Boolean(waSetting && waSetting.isActive && waSetting.apiKey && waSetting.host);
     const status = whatsappService.getStatus();
-    if (!status.connected) {
-      return res.status(503).json({ success: false, error: 'WhatsApp client is not connected' });
+    if (!hasMetaApi && !status.connected) {
+      return res.status(503).json({ success: false, error: 'WhatsApp is not connected or configured' });
     }
 
     // Call service to send
     const response = await whatsappService.sendMessage(phoneToSend, message, media?.path);
+    const providerMessageId =
+      response?.messages?.[0]?.id ||
+      response?.id?._serialized ||
+      `wa-out-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const metaStatus = response?.messages?.[0]?.message_status || null;
 
     // Save to DB
     const messageSend = await prisma.messageSend.create({
@@ -63,7 +72,10 @@ export const sendWhatsAppMessage = async (req: Request, res: Response) => {
         subject: 'Outgoing WhatsApp Message',
         status: 'SENT',
         sentAt: new Date(),
-        providerMessageId: response?.id?._serialized || `wa-out-${Date.now()}`
+        providerMessageId,
+        ...(metaStatus === 'held_for_quality_assessment'
+          ? { failureReason: 'Meta status: held_for_quality_assessment' }
+          : {}),
       }
     });
 

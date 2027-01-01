@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import prisma from '../models/prismaClient';
 import { emailTrackingService } from '../services/email-tracking.service';
 
 export const handleEmailWebhook = async (req: Request, res: Response) => {
@@ -45,5 +46,90 @@ export const handleEmailWebhook = async (req: Request, res: Response) => {
     // Don't leak details, return 200 to prevent provider from indefinitely retrying if it's our logic error,
     // OR return 500 if we want them to retry (e.g. DB is temporarily down).
     res.status(500).json({ error: 'Internal Server Error' });
+  }
+};
+
+export const verifyWhatsAppWebhook = (req: Request, res: Response) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+  const verifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'algoconnect_wa_verify';
+
+  if (mode === 'subscribe' && token === verifyToken) {
+    return res.status(200).send(challenge);
+  }
+  return res.sendStatus(403);
+};
+
+export const handleWhatsAppWebhook = async (req: Request, res: Response) => {
+  try {
+    const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+
+    for (const entry of entries) {
+      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+      for (const change of changes) {
+        const statuses = Array.isArray(change?.value?.statuses) ? change.value.statuses : [];
+        for (const st of statuses) {
+          const wamid: string | undefined = st?.id;
+          const rawStatus: string = (st?.status || '').toUpperCase();
+          if (!wamid || !rawStatus) continue;
+
+          const existingMsg = await prisma.messageSend.findUnique({
+            where: { providerMessageId: wamid },
+          });
+
+          const firstError = Array.isArray(st?.errors) && st.errors.length > 0 ? st.errors[0] : null;
+          const errorSummary = firstError
+            ? `[${firstError.code}] ${firstError.title || firstError.message || 'Delivery failed'}${firstError.error_data?.details ? ` - ${firstError.error_data.details}` : ''}`
+            : null;
+
+          console.log(
+            `[${new Date().toISOString()}] - [WhatsApp Webhook] ${wamid} -> ${rawStatus}${errorSummary ? ` | ${errorSummary}` : ''}`
+          );
+
+          if (!existingMsg) continue;
+
+          let mappedStatus = existingMsg.status;
+          let eventType: 'SENT' | 'DELIVERED' | 'OPENED' | 'FAILED' = 'SENT';
+          if (rawStatus === 'DELIVERED') {
+            mappedStatus = 'DELIVERED';
+            eventType = 'DELIVERED';
+          } else if (rawStatus === 'READ') {
+            mappedStatus = 'OPENED';
+            eventType = 'OPENED';
+          } else if (rawStatus === 'FAILED') {
+            mappedStatus = 'FAILED';
+            eventType = 'FAILED';
+          }
+
+          await prisma.messageSend.update({
+            where: { id: existingMsg.id },
+            data: {
+              status: mappedStatus,
+              ...(errorSummary ? { failureReason: errorSummary } : {}),
+            },
+          });
+
+          await prisma.engagementEvent.create({
+            data: {
+              messageSendId: existingMsg.id,
+              eventType,
+              metadataJson: {
+                wamid,
+                rawStatus: st.status,
+                recipientId: st.recipient_id || null,
+                timestamp: st.timestamp || null,
+                error: firstError || null,
+              },
+            },
+          });
+        }
+      }
+    }
+
+    return res.status(200).json({ received: true });
+  } catch (error) {
+    console.error('[WhatsApp Webhook] Processing error:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
   }
 };

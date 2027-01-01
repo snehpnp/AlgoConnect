@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { handleEmailWebhook } from '../controllers/webhook.controller';
+import {
+  handleEmailWebhook,
+  verifyWhatsAppWebhook,
+  handleWhatsAppWebhook,
+} from '../controllers/webhook.controller';
 
 const router = Router();
 
@@ -12,5 +16,9 @@ router.post('/email/replied', handleEmailWebhook);
 router.post('/email/bounced', handleEmailWebhook);
 router.post('/email/unsubscribed', handleEmailWebhook);
 router.post('/email/spam', handleEmailWebhook);
+
+// Meta WhatsApp Cloud API webhook (verification + delivery/failure statuses)
+router.get('/whatsapp', verifyWhatsAppWebhook);
+router.post('/whatsapp', handleWhatsAppWebhook);
 
 export default router;

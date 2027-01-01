@@ -255,19 +255,40 @@ export const Leads: React.FC = () => {
   const handleExport = async () => {
     try {
       setIsExporting(true);
-      const res: any = await leadsService.getLeads({
-        page: 1,
-        limit: 10000,
+      const baseParams = {
         search: searchQuery || undefined,
+        unifiedStatus: unifiedStatusFilter !== 'All' ? unifiedStatusFilter : undefined,
         state: stateFilter !== 'All' ? stateFilter : undefined,
         city: cityFilter !== 'All' ? cityFilter : undefined,
         type: typeFilter !== 'All' ? typeFilter : undefined,
         sellsAlgoTrading: algoTradingFilter !== 'All' ? algoTradingFilter : undefined,
         exchangeName: exchangeNameFilter !== 'All' ? exchangeNameFilter : undefined,
         otherListings: otherListingsFilter !== 'All' ? otherListingsFilter : undefined,
-      });
+        campaignStatus: campaignStatusFilter !== 'All' ? campaignStatusFilter : undefined,
+        dataFilter: dataFilter !== 'All' ? dataFilter : undefined,
+        sortBy: scoreSort !== 'none' ? 'leadScore' : undefined,
+        order: scoreSort !== 'none' ? scoreSort : undefined,
+      };
 
-      const allRows = (res?.data || res?.leads || []).map((l: any, idx: number) => ({
+      const batchLimit = 5000;
+      let currentPage = 1;
+      let totalPagesToFetch = 1;
+      const fetchedLeads: any[] = [];
+
+      while (currentPage <= totalPagesToFetch) {
+        const res: any = await leadsService.getLeads({
+          ...baseParams,
+          page: currentPage,
+          limit: batchLimit,
+        });
+        const batch = res?.data || res?.leads || [];
+        if (batch.length === 0) break;
+        fetchedLeads.push(...batch);
+        totalPagesToFetch = res?.pagination?.totalPages ?? currentPage;
+        currentPage += 1;
+      }
+
+      const allRows = fetchedLeads.map((l: any, idx: number) => ({
         'S.No': idx + 1,
         'ID': l.id ?? '',
         'Name': l.name || '',
