@@ -20,6 +20,8 @@ export const MessageTemplates = () => {
   const [testTemplateData, setTestTemplateData] = useState<MessageTemplate | null>(null);
   const [testRecipient, setTestRecipient] = useState('');
   const [isTesting, setIsTesting] = useState(false);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const generateGmailPreview = (content: string, subject: string) => {
     return `
@@ -86,15 +88,23 @@ export const MessageTemplates = () => {
     fetchTemplates();
   }, []);
 
-  const handleDelete = async (id: number) => {
-    if (window.confirm('Are you sure you want to delete this template?')) {
-      try {
-        await deleteTemplate(id);
-        fetchTemplates();
-      } catch (error) {
-        console.error('Failed to delete template', error);
-        alert('Failed to delete template');
-      }
+  const handleDelete = (id: number) => {
+    setDeleteConfirmId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (deleteConfirmId === null) return;
+    setIsDeleting(true);
+    try {
+      await deleteTemplate(deleteConfirmId);
+      toast.success('Template deleted successfully');
+      setDeleteConfirmId(null);
+      fetchTemplates();
+    } catch (error) {
+      console.error('Failed to delete template', error);
+      toast.error('Failed to delete template');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -477,6 +487,64 @@ export const MessageTemplates = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmId !== null && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50"
+          onClick={() => !isDeleting && setDeleteConfirmId(null)}
+        >
+          <div
+            className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center p-4 border-b border-gray-100 bg-red-50/60">
+              <h3 className="font-bold text-gray-900 flex items-center gap-2">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-red-100 text-red-600">
+                  <Trash2 className="w-4 h-4" />
+                </span>
+                Delete Template
+              </h3>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setDeleteConfirmId(null)}
+                className="text-gray-400 hover:text-gray-600 p-1.5 hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6">
+              <p className="text-sm text-gray-600">
+                Are you sure you want to delete{' '}
+                <span className="font-semibold text-gray-900">
+                  {templates.find((t) => t.id === deleteConfirmId)?.name || 'this template'}
+                </span>
+                ? This action cannot be undone.
+              </p>
+              <div className="flex justify-end gap-3 mt-6">
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="px-5 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-xl transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={confirmDelete}
+                  className="px-5 py-2.5 text-sm font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl flex items-center shadow-md shadow-red-200 transition-all active:scale-95"
+                >
+                  {isDeleting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Trash2 className="w-4 h-4 mr-2" />}
+                  {isDeleting ? 'Deleting...' : 'Delete'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
