@@ -36,7 +36,7 @@ export class EmailTrackingService {
         const nowMs = Date.now();
         if (
           sentTime &&
-          (nowMs - sentTime.getTime() < 120_000 ||
+          (nowMs - sentTime.getTime() < 60_000 ||
             Math.floor(nowMs / 60_000) === Math.floor(sentTime.getTime() / 60_000))
         ) {
           console.log(`[Tracking] Ignored immediate/same-minute OPENED for ${providerMessageId}`);
