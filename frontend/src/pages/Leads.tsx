@@ -28,6 +28,7 @@ import {
   KanbanSquare,
   Save,
   Bookmark,
+  ChevronDown,
   Filter,
   Globe
 } from 'lucide-react';
@@ -575,6 +576,8 @@ export const Leads: React.FC = () => {
   const [menuPos, setMenuPos] = useState({ top: 0, right: 0 });
   const [isMailModalOpen, setIsMailModalOpen] = useState(false);
   const [selectedLeadForMail, setSelectedLeadForMail] = useState<Lead | null>(null);
+  const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<{ type: 'single'; lead: Lead } | { type: 'bulk'; count: number } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -711,15 +714,29 @@ export const Leads: React.FC = () => {
     setSelectedLead(lead);
   };
 
-  const handleDeleteLead = async (lead: Lead) => {
+  const handleDeleteLead = (lead: Lead) => {
     setOpenMenuId(null);
-    if (!window.confirm(`Delete ${lead.name}? This cannot be undone.`)) return;
+    setDeleteConfirmTarget({ type: 'single', lead });
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteConfirmTarget) return;
+    setIsDeleting(true);
     try {
-      await leadsService.deleteLead(lead.id);
-      toast.success('Lead deleted successfully');
+      if (deleteConfirmTarget.type === 'single') {
+        await leadsService.deleteLead(deleteConfirmTarget.lead.id);
+        toast.success('Lead deleted successfully');
+      } else {
+        await Promise.all(selectedLeadIds.map(id => leadsService.deleteLead(id)));
+        toast.success('Leads deleted successfully');
+        setSelectedLeadIds([]);
+      }
+      setDeleteConfirmTarget(null);
       await fetchLeads();
     } catch (err: any) {
-      toast.error(err.message || 'Failed to delete lead');
+      toast.error(err?.message || 'Failed to delete');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -750,16 +767,8 @@ export const Leads: React.FC = () => {
     );
   };
 
-  const handleBulkDelete = async () => {
-    if (!window.confirm(`Delete ${selectedLeadIds.length} leads? This cannot be undone.`)) return;
-    try {
-      await Promise.all(selectedLeadIds.map(id => leadsService.deleteLead(id)));
-      toast.success('Leads deleted successfully');
-      setSelectedLeadIds([]);
-      fetchLeads();
-    } catch (err: any) {
-      toast.error('Failed to delete some leads');
-    }
+  const handleBulkDelete = () => {
+    setDeleteConfirmTarget({ type: 'bulk', count: selectedLeadIds.length });
   };
 
   const handleBulkAssign = async (userId: string) => {
@@ -884,7 +893,7 @@ export const Leads: React.FC = () => {
           )}
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
-              <Search className="absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-slate-500" />
               <input
                 type="text"
                 placeholder="Search name, email, city..."
@@ -933,139 +942,166 @@ export const Leads: React.FC = () => {
 
           {showMobileFilters && (
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 w-full mt-2 pt-2 border-t border-slate-100">
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3 w-full sm:flex-1">
-                <select
-                  value={stateFilter}
-                  onChange={(e) => {
-                    setStateFilter(e.target.value);
-                    setCityFilter('All'); // Reset city when state changes
-                  }}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[140px] w-full"
-                >
-                  <option value="All">All States</option>
-                  {filterOptions.states.map(state => (
-                    <option key={state} value={state}>{state}</option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 w-full">
+                <div className="relative w-full sm:w-auto">
+                  <select
+                    value={stateFilter}
+                    onChange={(e) => {
+                      setStateFilter(e.target.value);
+                      setCityFilter('All'); // Reset city when state changes
+                    }}
+                    className="appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-9 py-2 text-xs font-medium text-slate-700 shadow-sm outline-none transition-all hover:border-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer w-full truncate"
+                  >
+                    <option value="All">All States</option>
+                    {filterOptions.states.map(state => (
+                      <option key={state} value={state}>{state}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                </div>
 
-                <select
-                  value={cityFilter}
-                  onChange={(e) => setCityFilter(e.target.value)}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[140px] w-full"
-                >
-                  <option value="All">All Cities</option>
-                  {filterOptions.cities.map(city => (
-                    <option key={city} value={city}>{city}</option>
-                  ))}
-                </select>
+                <div className="relative w-full sm:w-auto">
+                  <select
+                    value={cityFilter}
+                    onChange={(e) => setCityFilter(e.target.value)}
+                    className="appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-9 py-2 text-xs font-medium text-slate-700 shadow-sm outline-none transition-all hover:border-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer w-full truncate"
+                  >
+                    <option value="All">All Cities</option>
+                    {filterOptions.cities.map(city => (
+                      <option key={city} value={city}>{city}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                </div>
 
-                <select
-                  value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value)}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[140px] w-full"
-                >
-                  <option value="All">All Types</option>
-                  <option value="Manual">Manual</option>
-                  <option value="Investment Advisor (IA)">Investment Advisor (IA)</option>
-                  <option value="Sub Broker">Sub Broker</option>
-                  <option value="Research Analyst (RA)">Research Analyst (RA)</option>
-                  <option value="Stock Broker">Stock Broker</option>
-                  {SEBI_LEAD_TYPES.map((type) => (
-                    <option key={type} value={type}>{type}</option>
-                  ))}
-                </select>
+                <div className="relative w-full sm:w-auto">
+                  <select
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
+                    className="appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-9 py-2 text-xs font-medium text-slate-700 shadow-sm outline-none transition-all hover:border-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer w-full truncate"
+                  >
+                    <option value="All">All Types</option>
+                    <option value="Manual">Manual</option>
+                    <option value="Investment Advisor (IA)">Investment Advisor (IA)</option>
+                    <option value="Sub Broker">Sub Broker</option>
+                    <option value="Research Analyst (RA)">Research Analyst (RA)</option>
+                    <option value="Stock Broker">Stock Broker</option>
+                    {SEBI_LEAD_TYPES.map((type) => (
+                      <option key={type} value={type}>{type}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                </div>
 
-                <select
-                  value={unifiedStatusFilter}
-                  onChange={(e) => setUnifiedStatusFilter(e.target.value)}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[150px] w-full"
-                >
-                  <option value="All">All Statuses</option>
+                <div className="relative w-full sm:w-auto">
+                  <select
+                    value={unifiedStatusFilter}
+                    onChange={(e) => setUnifiedStatusFilter(e.target.value)}
+                    className="appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-9 py-2 text-xs font-medium text-slate-700 shadow-sm outline-none transition-all hover:border-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer w-full truncate"
+                  >
+                    <option value="All">All Statuses</option>
 
-                  <option value="IMPORTED">Imported</option>
-                  <option value="UNVERIFIED">Unverified</option>
-                  <option value="NEW">New (Verified)</option>
-                  <option value="CONTACTED_OR_FOLLOW_UP">Contacted / Follow-up</option>
-                  <option value="CONTACTED">Contacted (Only)</option>
-                  <option value="FOLLOW_UP">Follow-up (Only)</option>
-                  <option value="OVERDUE">Overdue Follow-Up</option>
-                  <option value="ENGAGED">Engaged</option>
-                  <option value="QUALIFIED">Qualified</option>
-                  <option value="NEGOTIATION">Negotiation</option>
-                  <option value="WON">Client Won</option>
-                  <option value="LOST">Client Lost</option>
-                  <option value="DNC">Do Not Contact</option>
-                  <option value="INVALID">Invalid/Inactive</option>
-                  <option value="BOUNCED">🛑 Bounced Leads</option>
-                  <option value="NOT_BOUNCED">🟢 Not Bounced</option>
-                </select>
+                    <option value="IMPORTED">Imported</option>
+                    <option value="UNVERIFIED">Unverified</option>
+                    <option value="NEW">New (Verified)</option>
+                    <option value="CONTACTED_OR_FOLLOW_UP">Contacted / Follow-up</option>
+                    <option value="CONTACTED">Contacted (Only)</option>
+                    <option value="FOLLOW_UP">Follow-up (Only)</option>
+                    <option value="OVERDUE">Overdue Follow-Up</option>
+                    <option value="ENGAGED">Engaged</option>
+                    <option value="QUALIFIED">Qualified</option>
+                    <option value="NEGOTIATION">Negotiation</option>
+                    <option value="WON">Client Won</option>
+                    <option value="LOST">Client Lost</option>
+                    <option value="DNC">Do Not Contact</option>
+                    <option value="INVALID">Invalid/Inactive</option>
+                    <option value="BOUNCED">🛑 Bounced Leads</option>
+                    <option value="NOT_BOUNCED">🟢 Not Bounced</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                </div>
 
-                <select
-                  value={dataFilter}
-                  onChange={(e) => setDataFilter(e.target.value)}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[140px] w-full"
-                >
-                  <option value="All">All Data</option>
-                  <option value="MissingEmail">Missing Email</option>
-                  <option value="MissingEmail2">Missing Email 2</option>
-                  <option value="MissingPhone">Missing Phone</option>
-                  <option value="NoWebsite">Missing Website</option>
-                  <option value="HasWebsite">Has Website</option>
-                  <option value="OwnWebsite">Own Website (Unique)</option>
-                  <option value="CommonWebsite">Common Website</option>
-                </select>
+                <div className="relative w-full sm:w-auto">
+                  <select
+                    value={dataFilter}
+                    onChange={(e) => setDataFilter(e.target.value)}
+                    className="appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-9 py-2 text-xs font-medium text-slate-700 shadow-sm outline-none transition-all hover:border-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer w-full truncate"
+                  >
+                    <option value="All">All Data</option>
+                    <option value="MissingEmail">Missing Email</option>
+                    <option value="MissingEmail2">Missing Email 2</option>
+                    <option value="MissingPhone">Missing Phone</option>
+                    <option value="NoWebsite">Missing Website</option>
+                    <option value="HasWebsite">Has Website</option>
+                    <option value="OwnWebsite">Own Website (Unique)</option>
+                    <option value="CommonWebsite">Common Website</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                </div>
 
-                <select
-                  value={algoTradingFilter}
-                  onChange={(e) => setAlgoTradingFilter(e.target.value)}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[140px] w-full"
-                >
-                  <option value="All">All Algo Status</option>
-                  <option value="Yes">Does Algo</option>
-                  <option value="No">No Algo</option>
-                </select>
+                <div className="relative w-full sm:w-auto">
+                  <select
+                    value={algoTradingFilter}
+                    onChange={(e) => setAlgoTradingFilter(e.target.value)}
+                    className="appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-9 py-2 text-xs font-medium text-slate-700 shadow-sm outline-none transition-all hover:border-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer w-full truncate"
+                  >
+                    <option value="All">All Algo Status</option>
+                    <option value="Yes">Does Algo</option>
+                    <option value="No">No Algo</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                </div>
 
-                <select
-                  value={exchangeNameFilter}
-                  onChange={(e) => setExchangeNameFilter(e.target.value)}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[140px] w-full"
-                >
-                  <option value="All">All Exchanges</option>
-                  {filterOptions.exchanges?.map(exchange => (
-                    <option key={exchange} value={exchange}>{exchange}</option>
-                  ))}
-                </select>
+                <div className="relative w-full sm:w-auto">
+                  <select
+                    value={exchangeNameFilter}
+                    onChange={(e) => setExchangeNameFilter(e.target.value)}
+                    className="appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-9 py-2 text-xs font-medium text-slate-700 shadow-sm outline-none transition-all hover:border-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer w-full truncate"
+                  >
+                    <option value="All">All Exchanges</option>
+                    {filterOptions.exchanges?.map(exchange => (
+                      <option key={exchange} value={exchange}>{exchange}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                </div>
 
-                <select
-                  value={otherListingsFilter}
-                  onChange={(e) => setOtherListingsFilter(e.target.value)}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[140px] w-full"
-                >
-                  <option value="All">Other Listings (All)</option>
-                  <option value="Yes">Yes</option>
-                  <option value="No">No</option>
-                </select>
+                <div className="relative w-full sm:w-auto">
+                  <select
+                    value={otherListingsFilter}
+                    onChange={(e) => setOtherListingsFilter(e.target.value)}
+                    className="appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-9 py-2 text-xs font-medium text-slate-700 shadow-sm outline-none transition-all hover:border-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer w-full truncate"
+                  >
+                    <option value="All">Other Listings (All)</option>
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                </div>
 
-                <select
-                  value={campaignStatusFilter}
-                  onChange={(e) => setCampaignStatusFilter(e.target.value)}
-                  className="input-base !py-2 !text-xs !min-h-0 sm:max-w-[150px] w-full"
-                >
-                  <option value="All">All Campaign Status</option>
-                  <option value="QUEUED">Pending / Queued</option>
-                  <option value="SENT">Sent</option>
-                  <option value="DELIVERED">Delivered</option>
-                  <option value="OPENED">Opened</option>
-                  <option value="REPLIED">Replied</option>
-                  <option value="CLICKED">Clicked</option>
-                  <option value="BOUNCED">Bounced</option>
-                  <option value="FAILED">Failed</option>
-                </select>
+                <div className="relative w-full sm:w-auto">
+                  <select
+                    value={campaignStatusFilter}
+                    onChange={(e) => setCampaignStatusFilter(e.target.value)}
+                    className="appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-9 py-2 text-xs font-medium text-slate-700 shadow-sm outline-none transition-all hover:border-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer w-full truncate"
+                  >
+                    <option value="All">All Campaign Status</option>
+                    <option value="QUEUED">Pending / Queued</option>
+                    <option value="SENT">Sent</option>
+                    <option value="DELIVERED">Delivered</option>
+                    <option value="OPENED">Opened</option>
+                    <option value="REPLIED">Replied</option>
+                    <option value="CLICKED">Clicked</option>
+                    <option value="BOUNCED">Bounced</option>
+                    <option value="FAILED">Failed</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                </div>
 
                 <button
                   onClick={fetchLeads}
                   disabled={isLoading}
-                  className="btn-secondary !px-3 !py-2 !text-xs !min-h-0 w-full sm:w-auto justify-center"
+                  className="btn-secondary !px-3 !py-2 !text-xs !min-h-0 !rounded-xl w-full justify-center"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
                   Refresh
@@ -1698,6 +1734,58 @@ export const Leads: React.FC = () => {
         onClose={() => setIsMailModalOpen(false)}
         lead={selectedLeadForMail}
       />
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmTarget && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-fade-in"
+          onClick={() => !isDeleting && setDeleteConfirmTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-6">
+              <div className="flex items-start gap-4">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-lg font-bold text-slate-900">
+                    {deleteConfirmTarget.type === 'single'
+                      ? 'Delete Lead'
+                      : `Delete ${deleteConfirmTarget.count} Leads`}
+                  </h3>
+                  <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
+                    {deleteConfirmTarget.type === 'single'
+                      ? <>Are you sure you want to delete <span className="font-semibold text-slate-900">{deleteConfirmTarget.lead.name}</span>? This action cannot be undone.</>
+                      : <>Are you sure you want to delete <span className="font-semibold text-slate-900">{deleteConfirmTarget.count} selected leads</span>? This action cannot be undone.</>}
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 bg-slate-50 px-6 py-4 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setDeleteConfirmTarget(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={confirmDelete}
+                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 transition-colors shadow-sm disabled:opacity-60"
+              >
+                {isDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
+                {isDeleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add/Edit Form Modal */}
       {isFormOpen && (
